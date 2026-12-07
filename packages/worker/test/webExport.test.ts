@@ -326,8 +326,20 @@ describe('buildWalletFiles', () => {
         sweptToSharedCollector: false,
         missing: [],
       },
-      serv: { mode: 'v3', requestId: 'run-1', accepted: true, secondAsk: false },
+      serv: { mode: 'v3', requestId: 'run-1', accepted: true, secondAsk: false, path: null },
     });
+  });
+
+  it('carries the path the stored answer names, and nothing else from the raw reply', () => {
+    const rawText = JSON.stringify({ path: 'review_hold', reason: 'words only the raw reply holds' });
+    const { shards } = files({ records: withRecord('a2', { rawText }) });
+    expect(shards.get('a2')?.wallets[wallet('a2')]?.serv.path).toBe('review_hold');
+    expect(JSON.stringify([...shards.values()])).not.toContain('words only the raw reply holds');
+  });
+
+  it('refuses a wallet whose answer names the settled path while its record used model tokens', () => {
+    const records = withRecord('a2', { rawText: JSON.stringify({ path: 'settled' }) });
+    expect(() => files({ records })).toThrow('row 2: its answer names a path its token use contradicts');
   });
 
   it('lists every member of a group, held or not, in claim-list order, under the numbers summary.groups holds', () => {
@@ -574,6 +586,7 @@ describe('buildWebRuns', () => {
     wallets: summary.wallets,
     settledByCode,
     reviewedByModel: summary.wallets - settledByCode,
+    paths: null as { settled: number; reviewHold: number; reviewReward: number } | null,
     tokens: { input: 135_255_320, output: 3_214_676 },
     secondAsks: 0,
     notAccepted: 0,
@@ -603,6 +616,11 @@ describe('buildWebRuns', () => {
     expect(() => buildWebRuns(stored, summary)).toThrow('runs.json compares another run than the one exported, rerun npm run runs:score');
   });
 
+  it('passes the paths through when they add up to the wallets settled by code and the wallets a model read', () => {
+    const paths = { settled: AFTER.settledByCode, reviewHold: AFTER.reviewedByModel - 1, reviewReward: 1 };
+    expect(buildWebRuns(withAfter({ paths }), summary).value.after.paths).toEqual(paths);
+  });
+
   it('refuses a comparison of fewer wallets than the export holds', () => {
     const smaller = { ...AFTER, wallets: AFTER.wallets - 1, settledByCode: AFTER.settledByCode - 1, other: { ...AFTER.other, wallets: others - 1 } };
     expect(() => buildWebRuns({ ...STORED, after: smaller }, summary)).toThrow('runs.json compares another run than the one exported, rerun npm run runs:score');
@@ -610,6 +628,8 @@ describe('buildWebRuns', () => {
 
   it.each([
     ['wallets that are neither settled by code nor read by a model', withAfter({ settledByCode: AFTER.settledByCode - 1 })],
+    ['a settled path that is not the wallets settled by code', withAfter({ paths: { settled: AFTER.settledByCode - 1, reviewHold: AFTER.reviewedByModel, reviewReward: 1 } })],
+    ['review paths that are not the wallets a model read', withAfter({ paths: { settled: AFTER.settledByCode, reviewHold: AFTER.reviewedByModel, reviewReward: 1 } })],
     ['farm and other wallets that do not make the total', withAfter({ other: { ...AFTER.other, wallets: others + 1 } })],
     ['more farm wallets held than listed', withAfter({ farm: { ...AFTER.farm, held: AFTER.farm.wallets + 1 } })],
     ['more Hop wallets held than sampled', withAfter({ hopRemoved: { held: 501, wallets: 500, rate: 1 } })],

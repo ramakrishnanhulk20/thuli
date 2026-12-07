@@ -8,6 +8,7 @@
     "wallets": 35323,
     "settledByCode": 0,
     "reviewedByModel": 35323,
+    "paths": null,
     "tokens": {
       "input": 104515295,
       "output": 15260836
@@ -48,6 +49,11 @@
     "wallets": 35323,
     "settledByCode": 23817,
     "reviewedByModel": 11506,
+    "paths": {
+      "settled": 23817,
+      "reviewHold": 11422,
+      "reviewReward": 84
+    },
     "tokens": {
       "input": 135255320,
       "output": 3214676

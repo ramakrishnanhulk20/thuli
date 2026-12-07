@@ -1,5 +1,5 @@
 import type { FarmKeyEntry, Outcome, ReplayRow } from '@thuli/core';
-import type { DecisionRecord } from './decide.ts';
+import { answerPath, type DecisionRecord } from './decide.ts';
 import { scoreDecisions } from './decisionScore.ts';
 import { wilson } from './hopScore.ts';
 
@@ -27,6 +27,8 @@ export interface RunScore extends RunMeta {
   settledByCode: number;
   /** Wallets a model read. Always wallets less settledByCode. */
   reviewedByModel: number;
+  /** ROBO wallets on each path the graph's own answers name. Null for a run whose answers name no path. */
+  paths: { settled: number; reviewHold: number; reviewReward: number } | null;
   tokens: { input: number; output: number };
   /** First answers the checks refused, each asked a second time. */
   secondAsks: number;
@@ -58,6 +60,23 @@ function usedAModel(record: DecisionRecord): boolean {
   return record.usage !== null && record.usage.inputTokens > 0;
 }
 
+// A run names a path on every answer or on none. A mix would publish a split that leaves wallets out.
+function pathsOf(records: DecisionRecord[]): RunScore['paths'] {
+  const paths = { settled: 0, reviewHold: 0, reviewReward: 0 };
+  let named = 0;
+  for (const record of records) {
+    const path = answerPath(record);
+    if (path === null) continue;
+    named += 1;
+    if (path === 'settled') paths.settled += 1;
+    else if (path === 'review_hold') paths.reviewHold += 1;
+    else paths.reviewReward += 1;
+  }
+  if (named === 0) return null;
+  if (named !== records.length) throw new RangeError('some answers in this run name a path and some do not');
+  return paths;
+}
+
 function heldOf(records: DecisionRecord[], what: string): { held: number; wallets: number; rate: number } {
   if (records.length === 0) throw new RangeError(`the ${what} sample is empty`);
   const held = records.filter((record) => isHeld(record.action)).length;
@@ -70,7 +89,8 @@ function heldOf(records: DecisionRecord[], what: string): { held: number; wallet
  * Pass records already checked under the rulebook the comparison is made on (asRulebook), so both runs are measured by
  * the same checks. A run with an undecided ROBO wallet is refused: a missing answer would read as a wallet not held.
  *
- * @throws RangeError when a ROBO row has no decision, a Hop sample is empty, or two rows or records name one wallet.
+ * @throws RangeError when a ROBO row has no decision, a Hop sample is empty, two rows or records name one wallet, only
+ * some answers name a path, or an answer's path contradicts its token use.
  * @throws Error STALE_DECISION when a ROBO record's start or ceiling differs from its row's.
  */
 export function scoreRun(records: RunRecords, meta: RunMeta, roboRows: ReplayRow[], key: Map<string, FarmKeyEntry>): RunScore {
@@ -90,6 +110,7 @@ export function scoreRun(records: RunRecords, meta: RunMeta, roboRows: ReplayRow
     wallets: score.wallets,
     settledByCode: score.wallets - reviewedByModel,
     reviewedByModel,
+    paths: pathsOf(inRows),
     tokens: {
       input: score.tokens.v3.input + score.tokens.v2.input,
       output: score.tokens.v3.output + score.tokens.v2.output,
@@ -158,6 +179,9 @@ export function runsToMarkdown(comparison: RunComparison): string {
     row('ROBO wallets screened', (run) => count(run.wallets)),
     row('Settled by code, no model called', (run) => `${count(run.settledByCode)} (${percent(run.settledByCode / run.wallets)})`),
     row('Read by a model', (run) => count(run.reviewedByModel)),
+    row('Paths the answers name: settled, hold review, reward review', (run) =>
+      run.paths === null ? 'none named' : `${count(run.paths.settled)}, ${count(run.paths.reviewHold)}, ${count(run.paths.reviewReward)}`,
+    ),
     row('Tokens in, out', (run) => `${count(run.tokens.input)}, ${count(run.tokens.output)}`),
     row('First answers refused and asked again', (run) => count(run.secondAsks)),
     row('Final answers not accepted by the checks', (run) => count(run.notAccepted)),

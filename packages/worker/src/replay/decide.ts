@@ -14,6 +14,7 @@ import {
   ruleFor,
   SCREEN_MISMATCH_CAUSE,
   SCREEN_OTHER_RECORD_CAUSE,
+  SCREEN_PATHS,
   Start,
   toGraphRecord,
   validateDecision,
@@ -23,6 +24,7 @@ import {
   type ReplayRow,
   type RulebookVersion,
   type ScreenedWallet,
+  type ScreenPath,
   type Settings,
 } from '@thuli/core';
 import type { JsonlCache } from '../chain/jsonlCache.ts';
@@ -71,6 +73,29 @@ export const DecisionRecord = z.strictObject({
   firstCause: z.string().nullable(),
 });
 export type DecisionRecord = z.infer<typeof DecisionRecord>;
+
+/**
+ * The path through the screening graph that a stored answer names. Pure.
+ *
+ * @returns One of SCREEN_PATHS, or null when the answer names none: every answer from before the sharded graph, a
+ * reply that was not JSON, and a path outside the list.
+ * @throws RangeError when the path and the record's token use contradict each other. A settled wallet called no model,
+ * and a reviewed one did, so a record that says otherwise is not shown as either.
+ */
+export function answerPath(record: DecisionRecord): ScreenPath | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(record.rawText);
+  } catch {
+    return null;
+  }
+  const named = typeof parsed === 'object' && parsed !== null ? (parsed as { path?: unknown }).path : undefined;
+  const path = SCREEN_PATHS.find((name) => name === named) ?? null;
+  if (path === null) return null;
+  const usedAModel = record.usage !== null && record.usage.inputTokens > 0;
+  if ((path === 'settled') === usedAModel) throw new RangeError(`the answer for ${record.wallet} names the path ${path}, which its token use contradicts`);
+  return path;
+}
 
 export interface DecideDeps {
   viaGraph(record: GraphRecord, wallet: ScreenedWallet): Promise<ServReply>;

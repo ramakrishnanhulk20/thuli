@@ -15,15 +15,17 @@ import {
   parseAddress,
   ReppoVerdict,
   RULEBOOK_VERSIONS,
+  SCREEN_PATHS,
   Start,
   TxHash,
   type FarmKeyEntry,
   type Outcome,
   type ReplayRow,
   type RulebookVersion,
+  type ScreenPath,
 } from '@thuli/core';
 import type { ClaimEvent } from './answerKeys.ts';
-import type { DecisionRecord } from './decide.ts';
+import { answerPath, type DecisionRecord } from './decide.ts';
 import { scoreDecisions, USD_PER_ROBO_AT_CLAIM, wholeDollars, type DecisionScore } from './decisionScore.ts';
 import type { HopCohort, HopScore } from './hopScore.ts';
 
@@ -123,6 +125,7 @@ const RunScoreShape = z.strictObject({
   wallets: Count,
   settledByCode: Count,
   reviewedByModel: Count,
+  paths: z.strictObject({ settled: Count, reviewHold: Count, reviewReward: Count }).nullable(),
   tokens: z.strictObject({ input: Count, output: Count }),
   secondAsks: Count,
   notAccepted: Count,
@@ -165,7 +168,13 @@ const WalletDetailShape = z.strictObject({
     sweptToSharedCollector: z.boolean().nullable(),
     missing: z.array(z.enum(FACT_NAMES)),
   }),
-  serv: z.strictObject({ mode: z.enum(['v3', 'v2']), requestId: z.string().nullable(), accepted: z.boolean(), secondAsk: z.boolean() }),
+  serv: z.strictObject({
+    mode: z.enum(['v3', 'v2']),
+    requestId: z.string().nullable(),
+    accepted: z.boolean(),
+    secondAsk: z.boolean(),
+    path: z.enum(SCREEN_PATHS).nullable(),
+  }),
 });
 
 const GroupFileShape = z.strictObject({
@@ -291,7 +300,8 @@ export interface WalletDetail {
     /** facts.missing */
     missing: string[];
   };
-  serv: { mode: 'v3' | 'v2'; requestId: string | null; accepted: boolean; secondAsk: boolean };
+  /** path: the route through the screening graph that the stored answer names, null when it names none. */
+  serv: { mode: 'v3' | 'v2'; requestId: string | null; accepted: boolean; secondAsk: boolean; path: ScreenPath | null };
 }
 
 /** One of the 256 wallet files, keyed by lowercase address. */
@@ -348,6 +358,17 @@ export interface RulebookMoves {
 /** A check the export refused on. Messages name a row number, never a wallet. */
 export class ExportCheckError extends Error {
   override name = 'ExportCheckError';
+}
+
+// A path that the record's own token use contradicts stops the export: the page would say no model was called for a
+// wallet a model read, or the reverse.
+function pathFor(record: DecisionRecord, index: number): ScreenPath | null {
+  try {
+    return answerPath(record);
+  } catch (error) {
+    if (error instanceof RangeError) throw new ExportCheckError(`row ${index + 1}: its answer names a path its token use contradicts`);
+    throw error;
+  }
 }
 
 interface GroupTally {
@@ -666,7 +687,8 @@ function checkWalletFiles(
  * @throws ExportCheckError on everything buildWebExport refuses, on a row or first-funder address the one parser
  * refuses, on a row wallet with anything around the address, and when the output check fails: a reason or request id
  * that is not plain text or still holds a long dash, a cited hash that is not 0x and 64 lowercase hex, a field outside
- * the public shape, a wallet not in exactly one shard, or totals that differ from points.json and summary.groups.
+ * the public shape, a wallet not in exactly one shard, totals that differ from points.json and summary.groups, or an
+ * answer whose named path its token use contradicts.
  * @throws Error STALE_DECISION, and RangeError for a wallet listed twice, both from scoreDecisions.
  */
 export function buildWalletFiles(input: ExportInput): { shards: Map<string, WalletShard>; groups: GroupFile[] } {
@@ -717,7 +739,7 @@ export function buildWalletFiles(input: ExportInput): { shards: Map<string, Wall
         sweptToSharedCollector: facts.group?.sweptToSharedCollector ?? null,
         missing: [...facts.missing],
       },
-      serv: { mode: record.mode, requestId: record.requestId, accepted: record.accepted, secondAsk: record.secondAsk },
+      serv: { mode: record.mode, requestId: record.requestId, accepted: record.accepted, secondAsk: record.secondAsk, path: pathFor(record, index) },
     };
     (shards.get(shardName(wallet)) as WalletShard).wallets[wallet] = detail;
     groups[detail.group]?.members.push({
@@ -869,6 +891,8 @@ export function buildWebRuns(stored: unknown, exported: WebSummary): { value: We
   for (const run of [runs.value.before, runs.value.after]) {
     const adds =
       run.settledByCode + run.reviewedByModel === run.wallets &&
+      (run.paths === null ||
+        (run.paths.settled === run.settledByCode && run.paths.reviewHold + run.paths.reviewReward === run.reviewedByModel)) &&
       run.farm.wallets + run.other.wallets === run.wallets &&
       run.farm.held <= run.farm.wallets &&
       run.other.hold + run.other.exclude <= run.other.wallets &&

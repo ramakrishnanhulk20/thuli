@@ -51,7 +51,8 @@ export interface WalletDetail {
   group: number;
   start: { outcome: string; rule: string };
   facts: WalletFacts;
-  serv: { mode: 'v3' | 'v2'; requestId: string | null; accepted: boolean; secondAsk: boolean };
+  /** path: the route through the screening graph that the answer names, null when it names none. */
+  serv: { mode: 'v3' | 'v2'; requestId: string | null; accepted: boolean; secondAsk: boolean; path: string | null };
 }
 
 export interface WalletShard {

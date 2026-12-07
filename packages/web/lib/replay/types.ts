@@ -84,7 +84,8 @@ export interface WalletDetail {
   group: number;
   start: { outcome: string; rule: string };
   facts: WalletFacts;
-  serv: { mode: string; requestId: string; accepted: boolean; secondAsk: boolean };
+  /** path: 'settled', 'review_hold' or 'review_reward' as the graph's answer names it, null when it names none. */
+  serv: { mode: string; requestId: string; accepted: boolean; secondAsk: boolean; path: string | null };
 }
 
 export interface WalletShard {
@@ -162,6 +163,8 @@ export interface RunScore {
   /** Wallets the graph's code step settled, with no model called. */
   settledByCode: number;
   reviewedByModel: number;
+  /** Wallets on each path the graph's own answers name. Null for a run whose answers name no path. */
+  paths: { settled: number; reviewHold: number; reviewReward: number } | null;
   tokens: { input: number; output: number };
   /** First answers the checks refused, each asked a second time. */
   secondAsks: number;

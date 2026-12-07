@@ -15,7 +15,7 @@ import {
   type FarmKeyEntry,
   type ReplayRow,
 } from '@thuli/core';
-import type { DecisionRecord } from '../src/replay/decide.ts';
+import { answerPath, type DecisionRecord } from '../src/replay/decide.ts';
 import { wilson } from '../src/replay/hopScore.ts';
 import { compareRuns, runsToMarkdown, scoreRun, type RunMeta, type RunRecords } from '../src/replay/runScore.ts';
 import { asRulebook } from '../src/replay/versions.ts';
@@ -94,6 +94,8 @@ const META: RunMeta = { date: '2026-12-07', hopDate: '2026-12-07', spentCents: 8
 const READ = { usage: { inputTokens: 900, outputTokens: 60 } } as const;
 const HELD_ON_DOUBT = { action: 'hold', shareBps: 0, rule: 'A1', accepted: false, cause: 'the model reply was not valid JSON', secondAsk: true } as const;
 
+const onPath = (path: unknown) => ({ rawText: JSON.stringify({ path }) });
+
 const hop = (held: number, rows = HOP_ROWS) => rows.map((row, index) => recordFor(row, index < held ? { action: 'hold', shareBps: 0, rule: 'A4' } : {}));
 
 function run(overrides: Partial<RunRecords> = {}): RunRecords {
@@ -115,6 +117,7 @@ describe('scoreRun', () => {
       wallets: 4,
       settledByCode: 2,
       reviewedByModel: 2,
+      paths: null,
       tokens: { input: 1800, output: 120 },
       secondAsks: 1,
       notAccepted: 1,
@@ -130,6 +133,28 @@ describe('scoreRun', () => {
     const score = scoreRun(run({ robo: [recordFor(R1, { usage: null }), recordFor(R2), recordFor(R3), recordFor(R4)] }), META, ROWS, KEY);
     expect(score.reviewedByModel).toBe(0);
     expect(score.settledByCode).toBe(4);
+  });
+
+  it('counts the wallets on each path the answers name', () => {
+    const robo = [
+      recordFor(R1, { ...READ, ...onPath('review_hold') }),
+      recordFor(R2, { ...READ, ...onPath('review_hold') }),
+      recordFor(R3, { ...READ, ...onPath('review_reward') }),
+      recordFor(R4, onPath('settled')),
+    ];
+    const score = scoreRun(run({ robo }), META, ROWS, KEY);
+    expect(score.paths).toEqual({ settled: 1, reviewHold: 2, reviewReward: 1 });
+    expect(score.paths?.settled).toBe(score.settledByCode);
+  });
+
+  it('refuses a run where only some answers name a path, so the split cannot leave wallets out', () => {
+    const robo = [recordFor(R1, onPath('settled')), recordFor(R2), recordFor(R3), recordFor(R4)];
+    expect(() => scoreRun(run({ robo }), META, ROWS, KEY)).toThrow('some answers in this run name a path and some do not');
+  });
+
+  it('refuses a run with an answer whose path its token use contradicts', () => {
+    const robo = [recordFor(R1, { ...READ, ...onPath('settled') }), recordFor(R2), recordFor(R3), recordFor(R4)];
+    expect(() => scoreRun(run({ robo }), META, ROWS, KEY)).toThrow('which its token use contradicts');
   });
 
   it('counts an exclude as held on the Hop samples and apart from holds on the other wallets', () => {
@@ -191,6 +216,34 @@ describe('compareRuns', () => {
   });
 });
 
+describe('answerPath', () => {
+  it.each(['review_hold', 'review_reward'] as const)('reads %s from an answer that used a model', (path) => {
+    expect(answerPath(recordFor(R3, { ...READ, ...onPath(path) }))).toBe(path);
+  });
+
+  it('reads settled from an answer that used no model tokens, or that carries no usage at all', () => {
+    expect(answerPath(recordFor(R3, onPath('settled')))).toBe('settled');
+    expect(answerPath(recordFor(R3, { ...onPath('settled'), usage: null }))).toBe('settled');
+  });
+
+  it.each([
+    ['a reply that is not JSON', recordFor(R3, { rawText: 'not json' })],
+    ['an empty reply', recordFor(R3)],
+    ['a reply that is JSON null', recordFor(R3, { rawText: 'null' })],
+    ['an answer from before the sharded graph', recordFor(R3, { rawText: JSON.stringify({ verdict: 'unclear' }) })],
+    ['a path outside the list', recordFor(R3, { ...READ, ...onPath('weigh_contested') })],
+    ['a path that is not text', recordFor(R3, onPath(7))],
+  ])('gives null for %s', (_label, record) => {
+    expect(answerPath(record)).toBeNull();
+  });
+
+  it('refuses a settled path on a record that used model tokens, and a review path on one that used none', () => {
+    expect(() => answerPath(recordFor(R3, { ...READ, ...onPath('settled') }))).toThrow('names the path settled, which its token use contradicts');
+    expect(() => answerPath(recordFor(R3, onPath('review_hold')))).toThrow('names the path review_hold, which its token use contradicts');
+    expect(() => answerPath(recordFor(R3, { ...onPath('review_reward'), usage: null }))).toThrow('which its token use contradicts');
+  });
+});
+
 describe('runsToMarkdown', () => {
   it('prints each run in its own column with the numbers of the comparison and no long dash', () => {
     const comparison = compareRuns(
@@ -202,6 +255,7 @@ describe('runsToMarkdown', () => {
     const text = runsToMarkdown(comparison);
     expect(text).toContain('| Measure | Run of 2026-11-10 | Run of 2026-12-07 |');
     expect(text).toContain('| Settled by code, no model called | 2 (50.00%) | 2 (50.00%) |');
+    expect(text).toContain('| Paths the answers name: settled, hold review, reward review | none named | none named |');
     expect(text).toContain('| SERV credit spent on ROBO | $17.51, 437.750 cents a wallet | $8.00, 200.000 cents a wallet |');
     expect(text).toContain('2 of 4 (50.00%');
     expect(text).toContain('1 of 4 (25.00%');
@@ -256,6 +310,8 @@ describe.runIf(hasBothRuns)('the two real stored runs', () => {
     expect(after.other).toEqual({ wallets: 24_041, hold: 271, exclude: 66 });
     expect(before).toMatchObject({ settledByCode: 0, secondAsks: 1679, notAccepted: 64 });
     expect(after).toMatchObject({ settledByCode: 23_817, reviewedByModel: 11_506, secondAsks: 0, notAccepted: 0 });
+    expect(before.paths).toBeNull();
+    expect(after.paths).toEqual({ settled: 23_817, reviewHold: 11_422, reviewReward: 84 });
     expect(before.hopControl).toMatchObject({ held: 15, wallets: 1500 });
     expect(after.hopControl).toMatchObject({ held: 5, wallets: 1500 });
     expect(before.hopRemoved).toMatchObject({ held: 15, wallets: 500 });

@@ -4,10 +4,12 @@ import Link from 'next/link';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { countOf, formatInt, formatUsdCents } from '@/lib/format';
 import { addressUrl, shortAddress, shortHash, txUrl } from '@/lib/explorer';
+import { isScreenPath } from '@/lib/graph/steps';
 import { hopsText, ruleMeaning } from '@/lib/rules';
 import { OUTCOME_STYLES, type Loaded, type WalletDetail } from '@/lib/replay/replayTypes';
 import type { WebGroup } from '@/lib/replay/types';
 import { BackLink, LoadFailure, LoadingRows } from './FamilyView';
+import { PathTrace } from './PathTrace';
 import styles from './replay.module.css';
 
 const COPIED_MILLISECONDS = 1500;
@@ -178,6 +180,13 @@ function WalletReport({ detail, groups, run, onBack, onOpenFamily, address }: { 
           })}
         </ul>
       )}
+
+      {isScreenPath(serv.path) ? (
+        <>
+          <h3 className={styles.blockLabel}>The path it took</h3>
+          <PathTrace path={serv.path} />
+        </>
+      ) : null}
 
       <h3 className={styles.blockLabel}>What the code found</h3>
       <WhatTheCodeFound detail={detail} groups={groups} onOpenFamily={onOpenFamily} />
