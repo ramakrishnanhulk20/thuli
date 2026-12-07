@@ -386,12 +386,13 @@ flowchart TB
 
 The fastest way is the live site, [thuli-drop.vercel.app](https://thuli-drop.vercel.app), with nothing to install:
 
-1. Click "Watch the replay". Open a family, then a wallet, and read its reason.
-2. Click "Check a wallet" and paste any Ethereum address. It is free. A wallet nobody has checked before takes one run of the screening graph on SERV.
-3. Click "Campaign", connect a wallet and click "Sign and ask". It costs nothing and moves no money of yours. Your decision arrives on the board.
-4. Click "Versions" to see both rulebook versions scored the same way, and "Break it" to run ten attacks yourself.
+1. Scroll down one screen to "67.4% of wallets never reach a model." It shows how the screening graph splits the work between code and model steps, with the counts from the full run.
+2. Click "Watch the replay". Open a family, then a wallet, and read its reason and the path it took through the graph.
+3. Click "Check a wallet" and paste any Ethereum address. It is free. A wallet nobody has checked before takes one run of the screening graph on SERV.
+4. Click "Campaign", connect a wallet and click "Sign and ask". It costs nothing and moves no money of yours. Your decision arrives on the board.
+5. Click "Versions" to see both rulebook versions scored the same way, and "Break it" to run ten attacks yourself.
 
-The rest of this section shows the same things on your own machine. It needs no key and no wallet. You need git and Node 26 or newer. The output below is from a fresh clone on 14 November 2026.
+The rest of this section shows the same things on your own machine. It needs no key and no wallet. You need git and Node 26 or newer. The install and test output below is from a fresh clone on 7 December 2026, and the vault proof output from 14 November 2026.
 
 1. Clone and install.
 
@@ -401,7 +402,7 @@ The rest of this section shows the same things on your own machine. It needs no 
    npm install
    ```
 
-   Expect `added 603 packages, and audited 615 packages in 35s` and exit code 0. npm also prints a dependency audit summary (7 findings: one advisory in `uuid` and one in a nested `zod`, counted along each path) and a note about esbuild's install script. Neither stops the install, and [the dependency audit page](docs/security/dependency-audit.md) says why neither advisory can be reached from Thuli's code and why no safe upgrade exists yet.
+   Expect `added 602 packages, and audited 614 packages in 34s` and exit code 0. npm also prints a dependency audit summary (7 findings: one advisory in `uuid` and one in a nested `zod`, counted along each path) and a note about esbuild's install script. Neither stops the install, and [the dependency audit page](docs/security/dependency-audit.md) says why neither advisory can be reached from Thuli's code and why no safe upgrade exists yet.
 
 2. Run the tests.
 
@@ -412,11 +413,11 @@ The rest of this section shows the same things on your own machine. It needs no 
    Expect:
 
    ```text
-    Test Files  75 passed (75)
-         Tests  2113 passed | 104 skipped (2217)
+    Test Files  80 passed (80)
+         Tests  2280 passed | 115 skipped (2395)
    ```
 
-   It takes about 80 seconds. The 104 skipped tests need things a fresh clone does not have: a real Postgres for 97 of them (point `STORE_TEST_URL` at an empty scratch database; the same tests already run on an in-memory Postgres), the compiled contracts for 1 (the contract tests create them when they compile), and stored replay data that is not in the repository for 6. This run does not cover the Solidity contracts. Those have their own tests in [Tests and gas](#tests-and-gas).
+   It takes about 80 seconds. The 115 skipped tests need things a fresh clone does not have: a real Postgres for 106 of them (point `STORE_TEST_URL` at an empty scratch database; the same tests already run on an in-memory Postgres), the compiled contracts for 1 (the contract tests create them when they compile), and stored replay data that is not in the repository for 8. This run does not cover the Solidity contracts. Those have their own tests in [Tests and gas](#tests-and-gas).
 
 3. Check the vault proof against Base Sepolia.
 
@@ -680,22 +681,22 @@ The chain id and the vault address sit inside the leaf, so a proof for one vault
 
 ## Tests and gas
 
-Tests, run on a fresh clone on 14 November 2026.
+Tests, run on a fresh clone on 7 December 2026.
 
 ```text
 $ npx vitest run
- Test Files  75 passed (75)
-      Tests  2113 passed | 104 skipped (2217)
+ Test Files  80 passed (80)
+      Tests  2280 passed | 115 skipped (2395)
 
 $ npm run typecheck
 > tsc -p tsconfig.typecheck.json --noEmit
 (exit code 0, nothing more printed)
 
 $ npm run contracts:test
-Ran 6 test suites in 18.79s (49.45s CPU time): 77 tests passed, 0 failed, 2 skipped (79 total tests)
+Ran 6 test suites in 17.41s (47.38s CPU time): 77 tests passed, 0 failed, 2 skipped (79 total tests)
 ```
 
-The 104 skipped TypeScript tests are explained in step 2 of the judge path: 97 need a Postgres address in `STORE_TEST_URL`, 1 needs the compiled contracts and 6 need stored replay data. After the contracts are built the ABI test also runs, and the count is 2114 passed and 103 skipped. `npm run typecheck` runs the compiler over every package in turn, and the last line above is the last package's. The 2 skipped Foundry tests are the demo test and the fork test. Both run on a local copy of Base at block 55,661,700 with real USDC and skip until `BASE_RPC_URL` is set. With it set to Base's public endpoint, `BASE_RPC_URL=https://mainnet.base.org npm run contracts:test`, the summary reads `79 tests passed, 0 failed, 0 skipped (79 total tests)`. No transaction leaves your machine in either run.
+The 115 skipped TypeScript tests are explained in step 2 of the judge path: 106 need a Postgres address in `STORE_TEST_URL`, 1 needs the compiled contracts and 8 need stored replay data. After the contracts are built the ABI test also runs, and the count is 2281 passed and 114 skipped. `npm run typecheck` runs the compiler over every package in turn, and the last line above is the last package's. The 2 skipped Foundry tests are the demo test and the fork test. Both run on a local copy of Base at block 55,661,700 with real USDC and skip until `BASE_RPC_URL` is set. With it set to Base's public endpoint, `BASE_RPC_URL=https://mainnet.base.org npm run contracts:test`, the summary reads `79 tests passed, 0 failed, 0 skipped (79 total tests)`. No transaction leaves your machine in either run.
 
 The 79 Foundry tests are 64 unit tests, 1 demo test (30 farm wallets cannot take more than 20 USDC, and none gets more than 1 USDC), 1 fixture test that pins one list and its proofs, 11 fuzz tests at 10,000 random cases each, 1 fork test of a full campaign on real USDC, and 1 invariant suite with 7 invariants run as 256 random call sequences, up to 64 calls deep. The random call-sequence tests use one vault, lists of up to five wallets and plain tokens, and the fork tests do not cover Circle freezing or pausing USDC or gas prices on Base. None of this replaces an outside audit.
 
