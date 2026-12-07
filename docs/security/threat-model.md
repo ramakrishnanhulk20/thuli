@@ -10,6 +10,11 @@ with the two-chain history read, and C61 on 13 Nov 2026 with the board's paid ma
 function that upholds it and the test that shows it. Everything in this file describes the code at that date. The live
 campaign runs on Base Sepolia with test money, and one copy of the worker is hosted for the demo campaign.
 
+Rules C62 to C66 were written on 7 Dec 2026 at the design gate of the two sharded SERV graphs, the screening graph
+and the appeal review graph, before either was generated or called live. They are the acceptance criteria for that
+work. Each says which part a test already shows on the code in this repository and which part the live wiring must
+still show; nothing in them describes a graph that is running.
+
 ## A) App-class risk profile
 
 In security terms this system is five classes at once, and most of its risk sits where they meet:
@@ -88,6 +93,14 @@ Vulnerability categories that typically affect this class, each tied to a flow:
 - **A17. Races and inconsistent state**: rules edited mid-run, publish while wallets are still queued, two concurrent
   requests carrying the same x402 payment, a worker restart mid-campaign, two appeals for one wallet at once.
 - **A18. Cross-site request forgery** on owner routes, if the session is a cookie.
+- **A19. Decision logic held by a third party and editable outside the repository.** The two sharded graphs keep
+  their steps on SERV: the code of the fixed checks and the output checks, the instructions of each model step, the
+  model each step runs on, and the input and output shapes. SERV's console can overwrite a graph under the same id, so
+  whoever holds the console sign-in, or SERV itself, can change what every later screening runs without a commit. The
+  repository's copy of a script and the console's copy are two files that nothing forces to be equal. The same class
+  covers the platform changing an input on the way in (a graph with strict input off reshapes a record that does not
+  match), adding a model step that rewrites the last step's answer when it does not match the output shape, and
+  handing back another run's answer. It applies to every screening and every appeal review.
 
 Does not apply, and why: file path traversal and upload execution (the CSV is parsed as data and its filename is not
 used); XML or YAML parser attacks (every input is JSON or CSV); open redirect (no flow takes a return URL); email or SMS
@@ -109,6 +122,8 @@ abuse (the system sends neither). Each becomes live if that changes.
 - TB10. Server to vault: the root and amounts the server submits become an on-chain promise to pay.
 - TB11. Claimant to vault: anyone can submit proofs and amounts on-chain.
 - TB12. Attacker contracts to the server's chain client: return data and offchain-lookup URLs.
+- TB13. SERV's graph definition to decisions: the steps stored on SERV, and every field of a graph's answer, the
+  ones its own code steps computed included. A code step that runs on someone else's machine is an outside source.
 
 ### Attacker-controlled inputs
 Direct: `address`, `chainId` and body on the check and paid routes; every field of `X-PAYMENT`; on owner routes the
@@ -125,6 +140,10 @@ responses, including their 402 terms and the next-hop address that goes into the
 outputs; facilitator responses; EIP-1271 return values and EIP-3668 lookup URLs; values stored earlier and read back;
 proofs and amounts claimants submit to the vault; DNS for configured hostnames.
 
+Added with the graphs: the start, the ceiling, the path, the fingerprint and the refusal word in a screening graph's
+answer; the advice, the kind and both texts in an appeal review's answer; and, inside a graph, the text one model step
+hands the next (the weighing step's grounds to the reason writer, a stored reason to the appeal review's reason check).
+
 ### Privileged position and assets
 - Spending power: the Kite Passport login and agent token on the worker; the SERV, Dolphin and Reppo bearer keys.
 - The operator wallet key that pays Reppo.
@@ -135,6 +154,8 @@ proofs and amounts claimants submit to the vault; DNS for configured hostnames.
 - Reputation: decisions that label real wallets, published under our domain, which claimants trust as the place to
   check and claim.
 - Income from the paid API.
+- The SERV console sign-in, which can change what a graph id runs. It is the operator's own account and is held on
+  no server of Thuli's.
 
 ### Attacker goals
 - **G1. Get farm wallets paid**: inject instructions through token names, calldata or appeal text; fund each wallet
@@ -148,6 +169,9 @@ proofs and amounts claimants submit to the vault; DNS for configured hostnames.
   unpublished results through the public wallet route.
 - **G5. Turn our pages against users**: plant a phishing link or script through a reason, critique or appeal; or frame
   a rival's wallet as a farmer with forged `Transfer` events or front-run funding.
+- **G6. Change what a graph decides from outside the repository**: edit a graph's code step so farm wallets start at
+  a full reward; edit a model step's instructions so every held wallet is raised; or edit the appeal review so it
+  advises a reversal on every appeal.
 
 ## C) Defensive-programming standards (the definition of done)
 
@@ -707,6 +731,115 @@ or attack that demonstrates it. A change that touches an invariant also carries 
   transaction of a claim whose receipt it read as successful, which is the one the board links";
   `packages/store/test/campaigns.test.ts`, "a relay confirmed with forgetTx names no transaction, so a claim that
   reverted is never shown as the payout". Also `packages/worker/test/campaignWorker.test.ts`, "confirms a claim with the very hash whose receipt it read, whatever another step wrote on the relay meanwhile (C61)", and `packages/store/test/campaigns.test.ts`, "C61: shows the newest confirmed relay or nothing, so a newer list confirmed with no transaction hides an older, smaller payout".
+
+**The two sharded graphs (C62 to C66, written 7 Dec 2026 at the design gate of both graphs)**
+- **C62. A graph's code step decides nothing Thuli has not decided itself.** The screening graph's first step works
+  out the start, the ceiling and the path in code on SERV. Thuli works out the start and the ceiling again, in its own
+  process, for every wallet, and an answer whose start, rule or ceiling differs from its own is refused before any
+  other field is read. The answer also carries a fingerprint of the record the code step was handed, and an answer
+  whose fingerprint is not the one of the record Thuli sent is refused first of all, so another run's answer, or one
+  worked out from a reshaped record, cannot stand even when its start and ceiling happen to agree. A wallet whose
+  answer was refused for either reason is not sent to that graph again, because code that disagreed once will disagree
+  again and every ask is paid for; it is screened on the plain model route, under the same output checks. Upheld by:
+  `fromScreenAnswer` and `screenRecordCheck` in `packages/core/src/screenGraph.ts`, `GRAPH_SCREEN` in
+  `packages/core/src/graphVersions.ts`, `graphDisagreed` in `packages/worker/src/replay/decide.ts`, and the script
+  `packages/rulebook/graphs/screen/fixed-checks.mjs`. Non-goals: the fingerprint is two 32-bit sums, not a seal,
+  and whoever edits the code step can copy it; that case is bounded by the start and ceiling check and by C12, not by
+  the fingerprint. An edit in the console is not seen before a run, only in the answer it gives. Shown by:
+  `packages/core/test/screenGraph.test.ts`, "gives the same start and ceiling as computeStart and computeCeiling on
+  20,000 random wallets and settings (C12)", "gives the stored start and ceiling for every wallet of the ROBO and Hop
+  replays (C12)" (78,375 wallets, run where the replay data is), "refuses an answer whose start or ceiling is not
+  Thuli's own, before anything else (C12)" and "refuses an answer worked out from another record, even one with the
+  same start and ceiling (C12)". Also `packages/worker/test/decide.test.ts`, "does not ask the graph again after
+  [either cause], and takes the second answer from v2 as a fallback", "keeps the hold, stored under the graph that was
+  asked, when v2 gives no answer either", "binds the v2 answer by the same ceiling, so asking elsewhere can never pay
+  more" and "refuses an answer worked out for another wallet, asks v2 once, and never asks the graph again (C62)".
+  Against the live graph: `npm run prove:graph` sends seven wallets the code settles and three a model reviews,
+  compares each code-settled answer field for field with what the scripts in this repository give, and then shows
+  Thuli refusing a live answer rewritten to pay more and a live answer that belongs to another wallet. Run on 7 Dec
+  2026: 12 of 12 lines as expected. What that command does not show: the wallets are written in the script, not
+  drawn from a claim list, and each reviewed wallet is asked once.
+- **C63. A wallet settled by code gets no model text, and "settled" means no model could have moved it.** The code
+  step sends a wallet to a model step only when a judgement can change its outcome: a hold under A4, A5 or A6 with
+  room above it, or a reward under A8 or A9 for a wallet with links of its own that is not a funding-burst partial.
+  Every other wallet is answered by code alone, with a reason the code step wrote from the record's numbers. The list
+  of actions a review may choose is exactly the set of outcomes Thuli's own output checks would accept for that
+  wallet. Upheld by: `pathFor`, `allowedActions` and `draftFor` in `fixed-checks.mjs`. Non-goal: a shared
+  deposit address recorded with no other claimant is read as no link by the graph and as a link by Thuli's B1 check;
+  the collector never writes that shape. Shown by: `packages/core/test/screenGraph.test.ts`, "settles a wallet only
+  when no model reply could move it, and lists exactly the actions a review may reach (C12, C45, C47)", "answers every
+  settled wallet with a code-written reason Thuli accepts unchanged, and no model text (C12, C13)" and "settles a
+  funding-burst wallet with no model step, in the words Thuli already uses for a burst (C45)".
+- **C64. A graph's last step lets through only what Thuli would accept unchanged, and a refusal stays a refusal.** The
+  screening graph's last step is code. It takes the action only from the outcomes the code step allowed, works the
+  rule out from how the action moved the start, and checks the written reason and the cited hashes by the rules
+  `validateDecision` uses, with a narrower character rule. It never repairs a text. When a check fails it answers
+  with a fixed word, which Thuli maps to the cause the same failed check has on the other routes and treats as a
+  refused answer (C11, C13). Thuli runs `validateDecision` on whatever the graph lets through, so the graph's check
+  is a first line and never the last. Upheld by: `packages/rulebook/graphs/screen/final-checks.mjs`, and
+  `fromScreenAnswer`. Shown by: `packages/core/test/screenGraph.test.ts`, "lets through only answers Thuli accepts
+  unchanged, whatever the model steps hand it (C12, C13)", "reads a reason for hashes exactly as reasonHashes does, on
+  20,000 random texts (C13)", "refuses when the code step result it was handed is missing or bent" and "gives the
+  graph's own refusal the cause the same failed check has on the other routes, and copies none of its text".
+- **C65. The appeal review is advice inside what the code allows, and reads no appellant's words.** The appeal review
+  graph is sent the wallet's record, the campaign's numbers and the stored decision, and nothing else: the appeal's
+  text, its hash, its signature and the wallet's address are not in its input (C59). Its answer is one of three words
+  with one or two short texts. It advises a reversal only when Thuli's own ceiling leaves room above the appealed
+  action, it never advises less than the appealed action, and `settleAppeal` does not read it (C17). Thuli checks
+  the room itself: a reversal with none, or a second judge's outcome above the ceiling, is refused whatever the
+  graph's last step let through. Every text of
+  it that an owner or a visitor is shown passes the checks a screening reason passes, and is one line. A decision that
+  a fixed check set, with the reason the code step wrote, is reviewed by code alone; only a decision a model judged
+  reaches the larger model. Upheld by: `toAppealReviewInput`, `factsFromRecord` and `fromAppealReview` in
+  `packages/core/src/appealGraph.ts`; the scripts `recheck.mjs` and `final-advice.mjs` in
+  `packages/rulebook/graphs/appeal`; `takeAppealReview` in `packages/store/src/appeals.ts`, which hands the worker
+  the decision and what the ask kept and no column of the appeal's own; `reviewNext` in
+  `packages/worker/src/campaign/review.ts`; and `reviewJson` in `packages/api/src/campaigns.ts`, which checks the
+  two texts once more on the way out. The wallet's facts are rebuilt from the record the decided ask kept, and no
+  review is made when the start worked out from them is not the start that record holds. Non-goals: whether the advice is good; a stored reason is model text handed to
+  a model step, and although no stranger's text can be in it, a reason could still steer the reason check, which is
+  why that check can only turn an uphold into "unclear". Shown by: `packages/core/test/appealGraph.test.ts`, "never
+  advises a reversal the code leaves no room for, and shows an owner only text that passes Thuli's own checks (C12,
+  C13, C17)", "recognises exactly the decisions Thuli can store for a wallet, and calls every other one inconsistent
+  (C12)", "holds the fixed checks as the same text as the screening graph step, and gives the same result on 5,000
+  random wallets" and "refuses a review whose text an owner should not be shown, whatever the graph itself let through
+  (C13, C33)", "refuses a reversal with no room above the appealed action, and a second outcome above our ceiling,
+  whatever the graph let through (C65)" and "rebuilds facts with the start, the ceiling and the kept record of the
+  screened ones, on 20,000 random wallets (C12)"; `packages/worker/test/campaignReview.test.ts`, "sends the record,
+  the campaign numbers and the stored decision, and nothing of the appeal or the wallet (C59, C65)" and "refuses a
+  reversal the graph let through when our own ceiling leaves no room for it (C65)"; `packages/store/test/appeals.test.ts`,
+  "C59: what is handed out holds the funder the ask kept and nothing of the appeal itself" and "C17: advice binds no
+  settlement, whichever way it points"; and `packages/api/test/campaigns.test.ts`, "C17, C34, C40: a kept appeal
+  review shows as advice on every public view, without its run id, and never with a text that is not plain".
+  Against the live graph (`gr_60b9736bad91274e`), `npm run prove:graph` compares each review made by code alone,
+  field for field, with what the scripts in the repository give; reads every reviewed answer with
+  `fromAppealReview`; shows Thuli refusing a live reversal for a wallet already at its ceiling and a live review
+  that belongs to another wallet; and runs the worker's own review step once on a database that is thrown away:
+  the advice is kept, what was sent holds no word of the appeal, no signature and no address, and the decision
+  does not move. Last run 7 Dec 2026: 23 of 23 lines as expected, 11 of them on this graph. What that command does
+  not show: its decisions are written in the script, not drawn from real appeals, and each is asked once.
+- **C66. An appeal review is bought at most a fixed number of times, and its failure blocks nothing.** Each appeal
+  causes at most two calls to the appeal review graph, inside the ceilings appeals already have (C49): 20 appeals a
+  UTC day across every campaign, so at most 40 review calls a day. The call is counted in the store by the same
+  statement that hands the appeal to a worker, before the call is made, and the table refuses a count above two, so
+  a worker stopped at any point has still counted its call. A failed call, a refused answer and a balance that does
+  not cover the call all count. The second call waits 600 seconds, longer than a call can last, so two workers
+  never both call for one appeal. A review that fails, is refused or never arrives leaves the advice empty, and after
+  the last allowed call the review ends with a fixed note; the outside check, the owner's settlement and the board
+  do not wait for it, and a settled appeal is never handed out. Upheld by: `takeAppealReview`, `recordAppealReview`
+  and `endAppealReview` in `packages/store/src/appeals.ts`; the `appeals_review_tries` check in
+  `packages/store/migrations/014_appeal_review.sql`; and `reviewNext` in `packages/worker/src/campaign/review.ts`,
+  which makes one call per hand-out and never retries inside it. Non-goal: reviews have no daily budget of their
+  own beyond the appeal ceilings; a wallet has one appeal per campaign, so the ceiling of two is also per wallet. Shown by: `packages/store/test/appeals.test.ts`, "C66: hands an open appeal
+  out with the decision and what the ask kept, counts the call, waits before a second, and never makes a third" and
+  "never hands out a settled appeal"; and `packages/worker/test/campaignReview.test.ts`, "C66: calls at most twice
+  for one appeal when ..., then ends the review with no advice" (seven ways to fail), "makes no call once the step
+  is told to stop, and the take still counts (C41, C66)" and "C66: a review that fails blocks neither the outside
+  check nor the settlement". Measured on live SERV on 7 Dec 2026, not proven by a test: a review made by code alone
+  uses no tokens; one that only checks the reason uses about 8,000 tokens in on the decision model, and about
+  12,000 when the gap is also named; a judged decision uses about 12,200 tokens in and 350 to 430 out across the
+  decision model and GPT-5.4 Mini. By SERV's listed prices that is under one cent a review. The figure is worked
+  out from the token counts, not read from a bill.
 
 ### C.2 General standards, applied to this system
 1. **Primitives over lists.** Addresses: one library parser and checksum function (C1). Signatures: one verifier for
