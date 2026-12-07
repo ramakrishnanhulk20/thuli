@@ -9,6 +9,7 @@ import type {
   HopFile,
   Rate,
   RateWithRange,
+  RunsFile,
   VersionScore,
   VersionsFile,
   WalletShard,
@@ -50,6 +51,10 @@ export function loadFamily(index: number, root = replayRoot()): FamilyFile {
 
 export function loadVersions(root = replayRoot()): VersionsFile {
   return readJson<VersionsFile>(root, 'versions.json');
+}
+
+export function loadRuns(root = replayRoot()): RunsFile {
+  return readJson<RunsFile>(root, 'runs.json');
 }
 
 export function loadHop(root = replayRoot()): HopFile {

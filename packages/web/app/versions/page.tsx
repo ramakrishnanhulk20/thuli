@@ -8,7 +8,8 @@ import { NotCovered } from '@/components/versions/NotCovered';
 import { Repeatability } from '@/components/versions/Repeatability';
 import { Scorecard } from '@/components/versions/Scorecard';
 import styles from '@/components/versions/versions.module.css';
-import { loadHop, loadScorecard, loadVersions } from '@/lib/replay/load';
+import { formatInt } from '@/lib/format';
+import { loadHop, loadRuns, loadScorecard, loadVersions } from '@/lib/replay/load';
 import { SHARE_IMAGE } from '@/lib/siteUrl';
 
 const DESCRIPTION = 'Each Thuli rulebook version scored the same way, with what changed and what the numbers do not cover.';
@@ -22,6 +23,7 @@ export const metadata: Metadata = {
 export default function VersionsPage() {
   const versions = loadVersions();
   const hop = loadHop();
+  const { before, after } = loadRuns();
   const { runDate, rows, routesTotal } = loadScorecard();
 
   return (
@@ -36,6 +38,17 @@ export default function VersionsPage() {
           <h1 className={styles.title}>Every rulebook version, scored the same way.</h1>
           <p className={styles.body}>
             Both versions are scored by plain code on the same stored model replies, so the only difference between the columns is the rule that changed.
+          </p>
+          <p className={styles.body}>
+            {`Those replies are from the first full run, when every wallet went to a model. The replay now shows a later run on the sharded graph, where code settles ${formatInt(after.settledByCode)} of the ${formatInt(after.wallets)} wallets before any model is called. Under this same rulebook it holds the same ${formatInt(after.farm.held)} farm wallets, and ${after.hopControl.held} of the ${formatInt(after.hopControl.wallets)} Hop sample wallets where the first run held ${before.hopControl.held}.`}
+          </p>
+          <p className={styles.body}>
+            <Link href="/docs/graph-sharding" className={styles.link}>
+              <span className={styles.linkLabel}>The two runs side by side</span>
+              <svg className={styles.linkArrow} width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+                <path d="M1 6h9M6.5 2.5L10 6l-3.5 3.5" fill="none" stroke="currentColor" strokeWidth="1.5" />
+              </svg>
+            </Link>
           </p>
           <p className={styles.run}>RUN {runDate}</p>
 

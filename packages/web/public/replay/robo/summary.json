@@ -7,12 +7,12 @@
     "usdPerRobo": 0.041932543299908843
   },
   "run": {
-    "date": "2026-11-10",
+    "date": "2026-12-07",
     "rulebook": 2,
     "rowsSha256": "430b818089a3b1158251b7b007cd7e47437c374d88146d3bc43285dbb063a7de",
-    "decisionsSha256": "930df44fc812810eb8a0e9f86c8260ffc0595e82ba1007738a3b9cda6d7d7a04",
-    "spentCents": 1751,
-    "centsPerWallet": 0.05
+    "decisionsSha256": "b156209e4e4b948529907364868be00d62a9d1ef9cb605fbb2eb82267ee4d97f",
+    "spentCents": 800,
+    "centsPerWallet": 0.023
   },
   "wallets": 35323,
   "claims": 35402,
@@ -24,9 +24,9 @@
       "exclude": 0
     },
     "other": {
-      "full": 934,
-      "partial": 22758,
-      "hold": 283,
+      "full": 936,
+      "partial": 22768,
+      "hold": 271,
       "exclude": 66
     }
   },
@@ -44,25 +44,25 @@
     "claimedKey": "287723990.3999999997802368",
     "keptKey": "286358833.599999999780061952",
     "claimedOther": "41358387.802614600435466059",
-    "keptOther": "19558136.730417950231813056"
+    "keptOther": "19552230.333462750231606272"
   },
   "usd": {
     "claimedKey": 12064999,
     "keptKey": 12007754,
     "claimedOther": 1734262,
-    "keptOther": 820122
+    "keptOther": 819875
   },
   "answers": {
-    "accepted": 35259,
-    "firstRefused": 1679,
-    "fixedBySecondAsk": 1651,
-    "stillRefused": 17,
-    "replacedByCode": 11,
-    "refusedOnRecheck": 2
+    "accepted": 35323,
+    "firstRefused": 0,
+    "fixedBySecondAsk": 0,
+    "stillRefused": 0,
+    "replacedByCode": 0,
+    "refusedOnRecheck": 0
   },
   "modes": {
-    "v3": 13488,
-    "v2": 21835
+    "v3": 35323,
+    "v2": 0
   },
   "groups": [
     {
@@ -2622,7 +2622,7 @@
     },
     {
       "size": 3,
-      "held": 3,
+      "held": 2,
       "robo": 31654
     },
     {

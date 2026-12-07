@@ -42,8 +42,8 @@ function routeExists(route: string): boolean {
 }
 
 describe('the sidebar order', () => {
-  it('lists seventeen pages and four group separators', () => {
-    expect(listed).toHaveLength(17);
+  it('lists eighteen pages and four group separators', () => {
+    expect(listed).toHaveLength(18);
     expect(meta.pages.filter((entry) => /^---.*---$/.test(entry))).toHaveLength(4);
   });
 

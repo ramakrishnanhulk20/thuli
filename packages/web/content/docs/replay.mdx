@@ -13,14 +13,14 @@ The honesty rule is that only chain data from before the first claim was used. T
 
 ## Results
 
-Run date in the published file: 10 November 2026, rulebook version 2.
+Run date in the published file: 7 December 2026, rulebook version 2. This is the second full run, on the sharded screening graph. The first full run, of 10 November 2026, is set beside it on [Graph sharding](/docs/graph-sharding).
 
 | Outcome | Farm list wallets | Everyone else |
 | --- | --- | --- |
 | Wallets | 11,282 | 24,041 |
-| Paid in full | 0 | 934 |
-| Cut to partial | 109 | 22,758 |
-| Held | 11,173 | 283 |
+| Paid in full | 0 | 936 |
+| Cut to partial | 109 | 22,768 |
+| Held | 11,173 | 271 |
 | Excluded | 0 | 66 |
 
 The replay held at least one wallet in all 482 families, and every wallet in 470. It held 11,173 of the 11,282 farm list wallets, 99.03%. The farm list claimed 87.43% of all ROBO claimed.
@@ -32,30 +32,31 @@ Unrealised, replay only: nothing was sold or paid. Dollars use the claim-day val
 | | ROBO claimed | ROBO held back | Dollars claimed | Dollars held back |
 | --- | --- | --- | --- | --- |
 | Farm list | 287.7 million | 286.4 million | $12,064,999 | $12,007,754 |
-| Everyone else | 41.4 million | 19.6 million | $1,734,262 | $820,122 |
+| Everyone else | 41.4 million | 19.6 million | $1,734,262 | $819,875 |
 
 ### The model's answers
 
-Each wallet's facts went to SERV Reasoning, and every answer was checked in code. After the stored answers were checked again under rulebook version 2, 35,259 of the 35,323 were accepted as given. The checks refused 1,679 first answers, and each was asked a second time. In words: the first answers refused equal the second answers that fixed the problem, plus the ones still refused after the second ask, plus the second answers the code replaced with its own decision. In numbers, 1,679 equals 1,651 plus 17 plus 11. The 11 were replaced because a shared funder alone cannot hold a wallet.
+Each wallet's facts went to the screening graph on SERV Reasoning, and Thuli's code checked every answer that came back. The graph's first step is code. It settled 23,817 of the 35,323 wallets, 67.4%, with no model called: these are the wallets with no link of their own, where the rulebook leaves nothing to judge. A model read the other 11,506.
 
-Two more answers were never asked a second time, and today's checks refuse them. Those 2 and the 17 still refused are the 19 wallets held because an answer failed a check. Counting every wallet, 35,259 were accepted, 19 are held for that reason, and the code's own decision replaced the other 45.
+All 35,323 answers passed the checks as given. None was refused, none was asked a second time, and the code replaced none with its own decision. In the first full run, where every wallet went to a model, the checks refused 1,679 first answers and 64 final answers were not accepted.
 
-SERV Reasoning was reached two ways. 13,488 wallets went through a decision graph built from the rulebook, and 21,835 through the route that sends the rulebook text directly. Burst-funded wallets go to the second route by design, as do wallets whose graph call failed.
+On the 11,506 wallets a model read, the review kept the code's start on 11,505 and raised one hold to a partial reward. The steps, the models and the two runs side by side are on [Graph sharding](/docs/graph-sharding).
 
 ### Realised cost
 
-Realised: $17.51 of SERV credit for the whole run, read from the SERV console balance, about 0.05 cents a wallet. It counts SERV credit only.
+Realised: $8.00 of SERV credit for the whole run, read from the SERV console balance before and after, which is 0.023 cents a wallet. It counts SERV credit only. The first full run cost $17.51, 0.050 cents a wallet.
 
 ## Why most other wallets are cut to a partial reward
 
-22,758 of the 24,041 other wallets, 94.66%, were cut to partial, mostly by funding bursts. In the replay's per-wallet file, 21,833 of the 35,323 wallets are flagged as first funded in a burst, and 21,786 of the 22,867 wallets cut to partial are burst-funded. The other 1,081 were cut for another reason, such as being new or quiet. A burst is a pattern, not proof of one owner, so it caps a wallet at partial and never holds it. It also cuts real users to partial, which is the price of the rule. See [The rulebook](/docs/rulebook).
+22,768 of the 24,041 other wallets, 94.70%, were cut to partial, mostly by funding bursts. In the replay's per-wallet file, 21,833 of the 35,323 wallets are flagged as first funded in a burst, and 21,795 of the 22,877 wallets cut to partial are burst-funded. The other 1,082 were cut for another reason, such as being new or quiet. A burst is a pattern, not proof of one owner, so it caps a wallet at partial and never holds it. It also cuts real users to partial, which is the price of the rule. See [The rulebook](/docs/rulebook).
 
 ## What the replay does not cover
 
 - These are past wallets, not a live campaign.
 - Dollars use one price for the whole drop, and a real sale would move it.
-- The key is another firm's analysis, a strict rule built from what wallets did after the claim, so farmers outside it may exist. The 349 other wallets held or excluded are an upper bound on false holds, not a measured false-hold rate. That rate comes from [the Hop control group](/docs/hop-control).
+- The key is another firm's analysis, a strict rule built from what wallets did after the claim, so farmers outside it may exist. The 337 other wallets held or excluded are an upper bound on false holds, not a measured false-hold rate. That rate comes from [the Hop control group](/docs/hop-control).
 - Farmers who leave no shared trace pass, such as a farm that funds each wallet from a separate exchange withdrawal and never sweeps.
 - The burst thresholds were set by reading this same data, so that part is not a held-out result.
 - Only each wallet's first 100 transfers are read, and only native ETH funding is traced.
-- The site shows what the current rulebook decides: each stored model reply was checked again under today's checks, and no model was called.
+- The site shows what the current rulebook decides: each stored answer was checked again under today's checks, and no model was called for that.
+- The run happened once. A second run could answer differently on the wallets a model reads.

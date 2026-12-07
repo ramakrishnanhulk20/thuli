@@ -1,0 +1,88 @@
+{
+  "schema": 1,
+  "rulebook": 2,
+  "before": {
+    "date": "2026-11-10",
+    "hopDate": "2026-11-11",
+    "spentCents": 1751,
+    "wallets": 35323,
+    "settledByCode": 0,
+    "reviewedByModel": 35323,
+    "tokens": {
+      "input": 104515295,
+      "output": 15260836
+    },
+    "secondAsks": 1679,
+    "notAccepted": 64,
+    "farm": {
+      "held": 11173,
+      "wallets": 11282,
+      "families": {
+        "total": 482,
+        "touched": 482,
+        "fullyHeld": 470
+      }
+    },
+    "other": {
+      "wallets": 24041,
+      "hold": 283,
+      "exclude": 66
+    },
+    "hopControl": {
+      "held": 15,
+      "wallets": 1500,
+      "rate": 0.01,
+      "low": 0.006069437504076523,
+      "high": 0.016433904601701334
+    },
+    "hopRemoved": {
+      "held": 15,
+      "wallets": 500,
+      "rate": 0.03
+    }
+  },
+  "after": {
+    "date": "2026-12-07",
+    "hopDate": "2026-12-07",
+    "spentCents": 800,
+    "wallets": 35323,
+    "settledByCode": 23817,
+    "reviewedByModel": 11506,
+    "tokens": {
+      "input": 135255320,
+      "output": 3214676
+    },
+    "secondAsks": 0,
+    "notAccepted": 0,
+    "farm": {
+      "held": 11173,
+      "wallets": 11282,
+      "families": {
+        "total": 482,
+        "touched": 482,
+        "fullyHeld": 470
+      }
+    },
+    "other": {
+      "wallets": 24041,
+      "hold": 271,
+      "exclude": 66
+    },
+    "hopControl": {
+      "held": 5,
+      "wallets": 1500,
+      "rate": 0.0033333333333333335,
+      "low": 0.0014246155236142537,
+      "high": 0.00777945232509936
+    },
+    "hopRemoved": {
+      "held": 0,
+      "wallets": 500,
+      "rate": 0
+    }
+  },
+  "changed": {
+    "wallets": 12,
+    "onFarmKey": 0
+  }
+}

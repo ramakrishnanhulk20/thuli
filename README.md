@@ -6,11 +6,11 @@ Thuli screens an airdrop or reward claim list for farm wallets, gives a reason f
 
 Thuli is Tamil for "a drop": every drop of an airdrop should land in a real hand.
 
-| 99.03% | 1.00% (95% interval 0.61% to 1.64%) | 0.05 cents |
+| 99.03% | 0.33% (95% interval 0.14% to 0.78%) | 0.023 cents |
 | --- | --- | --- |
-| of the labelled farm wallets held in the ROBO replay | of Hop control wallets held by mistake, current rulebook | of SERV credit per wallet screened, realised |
+| of the labelled farm wallets held in the ROBO replay | of Hop control wallets held by mistake | of SERV credit per wallet screened, realised |
 
-Each number has its limits stated in [What was measured](#what-was-measured).
+Each number is from the full run of 7 December 2026 on the sharded screening graph, and has its limits stated in [What was measured](#what-was-measured).
 
 Built for the OpenServ SERV hackathon. SERV Reasoning applies the rulebook, Reppo's judges scored a sample of the decisions, and the vault runs on Base. The campaign and its vaults are on Base Sepolia with test USDC, which has no value. Two things have run with real USDC on Base mainnet: one small proof vault, and two 5 cent payments to the paid API, the second taken by the live site. The site is live at [thuli-drop.vercel.app](https://thuli-drop.vercel.app), and each claim below also comes with a command you can run on a fresh clone.
 
@@ -66,19 +66,48 @@ These are runs on past data and one cost. None of them is a promise about your c
 | What was measured | Result | What it does not show |
 | --- | --- | --- |
 | ROBO replay: farm-list wallets held. All 35,323 wallets that claimed the airdrop on Ethereum (35,402 claims), screened with chain data from before the first claim | 11,173 of 11,282 held, 99.03% | The farm list is one firm's analysis (Bitquery), built from where the tokens moved months after the claim. The run tests whether claim-time facts find wallets later shown to move together. It does not prove that every farmer is on the list. |
-| Hop control sample: wallets held by mistake under the current rulebook. A random 1,500 of the 21,174 wallets Hop Protocol kept in its 2022 airdrop and never named in a candidate group | 15 of 1,500 held, 1.00%, 95% interval 0.61% to 1.64%. Before the rulebook change: 38 of 1,500, 2.53%, interval 1.85% to 3.46% | A wallet Hop kept is not proved to be a real person, and the rate comes from a sample. Read it as an estimate. |
-| Hop, code only: the fixed checks with no model, on the probably-real Hop wallets that have Ethereum history | 119 of 20,420 held, 0.58%, 95% interval 0.49% to 0.70% | It scores the code's starting point, not the final decisions, so it is a different number from the 1.00% above. |
-| ROBO replay: wallets not on the farm list that were held or excluded | 283 held and 66 excluded, 349 of 24,041 | An upper bound on false holds, not a measured rate. The farm list may miss farmers. |
-| Realised: SERV credit spent on the whole ROBO run | $17.51, about 0.05 cents a wallet | SERV credit only. Reppo's evaluation credit and any server cost are not counted. |
+| Hop control sample: wallets held by mistake under the current rulebook. A random 1,500 of the 21,174 wallets Hop Protocol kept in its 2022 airdrop and never named in a candidate group | 5 of 1,500 held, 0.33%, 95% interval 0.14% to 0.78%. In the first full run: 15 of the same 1,500, 1.00%, interval 0.61% to 1.64%. Before the rulebook change: 38 of 1,500, 2.53%, interval 1.85% to 3.46% | A wallet Hop kept is not proved to be a real person, and the rate comes from a sample. Read it as an estimate. |
+| Hop, code only: the fixed checks with no model, on the probably-real Hop wallets that have Ethereum history | 119 of 20,420 held, 0.58%, 95% interval 0.49% to 0.70% | It scores the code's starting point, not the final decisions, so it is a different number from the 0.33% above. |
+| ROBO replay: wallets not on the farm list that were held or excluded | 271 held and 66 excluded, 337 of 24,041 | An upper bound on false holds, not a measured rate. The farm list may miss farmers. |
+| Realised: SERV credit spent on the whole ROBO run | $8.00, 0.023 cents a wallet. The first full run cost $17.51, 0.050 cents a wallet | SERV credit only, read from the console balance before and after. Reppo's evaluation credit and any server cost are not counted. |
 | Unrealised, replay only: money held back from the farm list | $12,007,754 of $12,064,999 claimed, with ROBO at the claim-day price of $0.0419 | Nothing was sold or paid, and a real sale would move the price. |
-| Cost of the rulebook change: share held in a sample of 500 wallets Hop removed whose start was A8 or A9 | 11.20% before, 3.00% after | A cost, not a gain: the change gave up some correct holds. |
-| Repeatability: 30 replay wallets (10 paid in full, 10 cut to partial, 10 held by the model), each screened 5 more times from scratch on 11 November 2026 | 30 of 30 wallets got one outcome on all 5 runs, 95% interval 88.65% to 100%. 150 of 150 runs matched the wallet's other runs, 97.50% to 100%. 0 runs went above the code's ceiling. 110 of 150 runs matched the stored replay decision, 73.33%, 65.74% to 79.76% | 30 wallets is a small sample, so the intervals are wide, and the same answer twice is not the same as the right answer. The 40 runs that did not match the stored decision are all in the model-held group, where 8 of 10 wallets got a reward on every fresh run: their stored holds came from one refused answer, a flaw in the replay itself. The campaign worker now asks again, twice, before it stores a hold of that kind. The run cost 249 SERV calls. |
+| Cost of the rulebook change: share held in a sample of 500 wallets Hop removed whose start was A8 or A9, on the first full run's replies | 11.20% before, 3.00% after | A cost, not a gain: the change gave up some correct holds. |
+| Repeatability: 30 replay wallets (10 paid in full, 10 cut to partial, 10 held by the model), each screened 5 more times from scratch on 11 November 2026 | 30 of 30 wallets got one outcome on all 5 runs, 95% interval 88.65% to 100%. 150 of 150 runs matched the wallet's other runs, 97.50% to 100%. 0 runs went above the code's ceiling. 110 of 150 runs matched the stored replay decision, 73.33%, 65.74% to 79.76% | 30 wallets is a small sample, so the intervals are wide, and the same answer twice is not the same as the right answer. The 40 runs that did not match the stored decision are all in the model-held group, where 8 of 10 wallets got a reward on every fresh run: their stored holds came from one refused answer, a flaw in the replay itself. The campaign worker now asks again, twice, before it stores a hold of that kind. The run cost 249 SERV calls. It was measured on the first full run's route and has not been redone on the sharded graph. |
 
 A 95% interval is the range the true rate probably falls in.
 
+### Graph sharding: two full runs of the same lists
+
+The screening graph on SERV Reasoning, `thuli-screen`, cuts the decision into six steps. Two are code and call no model: the first works out the fixed checks and settles every wallet that has no link of its own, and the last checks the finished answer. Between them, two small model steps each answer one narrow question about a linked wallet, a larger model weighs only a wallet with evidence on both sides, and a writer step words the reason. The graph's record, with the words each model step is given, is [`graph.md`](packages/rulebook/graphs/screen/graph.md).
+
+Both runs screened the same 35,323 ROBO wallets from the same stored chain facts, and the same two Hop samples. Both columns are scored under rulebook version 2 by `npm run runs:score`, with no model called for the scoring. In the first run every wallet went to a model.
+
+| Measure | First run, 10 November 2026 | Sharded graph, 7 December 2026 |
+| --- | --- | --- |
+| Wallets settled by code, with no model called | 0 | 23,817 of 35,323, 67.4% |
+| Wallets a model read | 35,323 | 11,506 |
+| First answers Thuli's checks refused, each asked again | 1,679 | 0 |
+| Final answers the checks did not accept | 64 | 0 |
+| Farm list wallets held | 11,173 of 11,282, 99.03% | 11,173 of 11,282, 99.03% |
+| Other ROBO wallets held | 283 of 24,041 | 271 of 24,041 |
+| Hop control sample held by mistake | 15 of 1,500, 1.00% | 5 of 1,500, 0.33% |
+| Hop removed-wallet sample held | 15 of 500, 3.00% | 0 of 500 |
+| Realised SERV credit for the ROBO run | $17.51, 0.050 cents a wallet | $8.00, 0.023 cents a wallet |
+
+Twelve ROBO wallets ended on a different outcome, none of them on the farm list. Eleven had been held in the first run only because a model answer failed a check, and the twelfth is a shared deposit address hold that the review step raised to a partial reward.
+
+What this does not show:
+
+- Each run happened once, and the repeatability row above was measured on the first run's route.
+- The removed-wallet row is a cost. Of the first run's 15 holds there, 14 were holds after a refused answer and 1 was the model's own, and some of them may have been right.
+- On these lists the model steps changed one outcome in 37,323 wallets, so the runs say little about how well the review judges a wallet with strong evidence on both sides.
+- As of 7 December 2026 the free check and the paid route on the live site still call the first graph. The sharded graph has screened the replay and the two Hop samples.
+
+The docs page [Graph sharding](https://thuli-drop.vercel.app/docs/graph-sharding) has the step table and the full comparison.
+
 ### The feedback loop
 
-Reppo's outside judges read 49 of Thuli's own decisions, chosen by group and not at random, with every address, hash and amount removed. They blocked 11, all holds the model had made because a funder was shared with other wallets. One rule changed: version 2 of the rulebook says a shared funder alone cannot hold a wallet, because how many wallets a funder paid is a count and not a trail. Both versions were then scored on the same stored model replies with no model called, so the only difference is that rule: version 2 no longer makes 10 of the 11 blocked decisions, false holds on the Hop sample fell as shown in the table, and the 99.03% catch rate did not change. No Reppo verdict exists yet on a version 2 decision.
+Reppo's outside judges read 49 of Thuli's own decisions, chosen by group and not at random, with every address, hash and amount removed. They blocked 11, all holds the model had made because a funder was shared with other wallets. One rule changed: version 2 of the rulebook says a shared funder alone cannot hold a wallet, because how many wallets a funder paid is a count and not a trail. Both versions were then scored on the same stored model replies with no model called, so the only difference is that rule: version 2 no longer makes 10 of the 11 blocked decisions, false holds on the Hop sample fell from 38 to 15 of 1,500, and the 99.03% catch rate did not change. No Reppo verdict exists yet on a version 2 decision.
 
 ## Features
 
@@ -409,11 +438,11 @@ The rest of this section shows the same things on your own machine. It needs no 
 
    Open `http://localhost:3000`. These three pages need no key.
 
-   - `/replay` has the heading "The ROBO airdrop, replayed." and the line "35,323 wallets claimed this airdrop. This is what Thuli's rulebook v2 decides for each one, using only chain data from before the first claim. No money moved." Under it are four counts: Held for review 11,456, Excluded 66, Cut to a partial reward 22,867, Paid in full 934. Open `/replay?wallet=0x041f77015fe51c51ae49a7f2f3ff86c641fa190a` to read one wallet: it is held on rule A4 as one of 19 linked wallets, with its reason and the transaction the reason cites.
+   - `/replay` has the heading "The ROBO airdrop, replayed." and the line "35,323 wallets claimed this airdrop. This is what Thuli's rulebook v2 decides for each one, using only chain data from before the first claim. No money moved." Under it are four counts: Held for review 11,444, Excluded 66, Cut to a partial reward 22,877, Paid in full 936. Open `/replay?wallet=0x041f77015fe51c51ae49a7f2f3ff86c641fa190a` to read one wallet: it is held on rule A4 as one of 19 linked wallets, with its reason and the funding transaction the hold rests on.
    - `/versions` has the heading "Every rulebook version, scored the same way." and a scorecard: farm wallets caught 11,173 of 11,282 under both versions, real users held by mistake 38 of 1,500 under version 1 and 15 of 1,500 under version 2, and blocked decisions no longer made 0 of 11 and 10 of 11. Further down is a section headed "The same wallet, the same answer.", the repeatability run: 30 of 30 wallets with one outcome every run and 150 of 150 runs matching the wallet's other runs.
    - `/break` has the heading "Attack it yourself." and a button "Run all 10 attacks". The five vault attacks run as simulated calls from your browser against the proof vault, through Base Sepolia's public RPC, and the markup check runs in the page. Above the rows, a line says whether the list root rebuilt in your browser matches the vault's active root. Each attack should read as refused, and the tally counts only the rows that ran. The four rows that attack the site's own routes need the site's settings from `.env.web.example`, and show as not run without them.
 
-   `npm run web:build` builds the same site for production and finishes with exit code 0 and 33 pages.
+   `npm run web:build` builds the same site for production and finishes with exit code 0 and 34 pages.
 
 Optional steps that need a tool or a test key:
 
@@ -489,7 +518,10 @@ Commands, all from the root `package.json`:
 | `npm run decide:robo`, `npm run decide:hop` | Ask SERV for a decision on every replay row. Spend SERV credit and need the stored replay data. |
 | `npm run feedback:reppo` | Sends decisions to Reppo's evaluation service with addresses, hashes and amounts removed. Spends Reppo credit. |
 | `npm run versions:score` | Scores rulebook version 1 against version 2 on the stored model replies. Refuses all network access. |
-| `npm run export:replay` | Rebuilds the replay offline and writes the files under `packages/web/public/replay`. |
+| `npm run runs:score` | Scores the first full run and the run on the sharded graph the same way, under the current rulebook, and writes the comparison the export publishes. Refuses all network access and needs both runs' stored data. |
+| `npm run prove:graph` | Checks the two live SERV graphs against the code in this repository: answers settled by code must match field for field, and answers rewritten to pay more must be refused. Seven calls reach a model and cost about a cent of SERV credit in all. |
+| `npm run graphs:sync` | Copies the fixed checks from the screening graph's first step into the appeal graph's first step after a change. A test fails while the two differ. |
+| `npm run export:replay` | Rebuilds the replay offline and writes the files under `packages/web/public/replay`. Refuses a comparison file from `runs:score` that does not match the run it exports. |
 | `npm run appeal:demo` | Walks one appeal through its checks with a throwaway test wallet. Calls SERV and writes a local file. |
 
 ## The paid API

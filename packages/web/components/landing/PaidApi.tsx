@@ -32,7 +32,7 @@ function ArrowLink({ href, children }: { href: string; children: string }) {
 export function PaidApi() {
   const example = loadPaidExample();
   const summary = loadSummary();
-  const cents = (summary.run.spentCents / summary.wallets).toFixed(2);
+  const cents = (summary.run.spentCents / summary.wallets).toFixed(3);
   const paid = `${example.price} USDC on ${example.networkName}`;
   const reason = displayReason(example.reason);
 

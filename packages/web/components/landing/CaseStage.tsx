@@ -294,7 +294,7 @@ export function CaseStage({ data }: { data: CaseFileData }) {
                         <p className={styles.reasonRun}>SERV RUN {data.requestId}</p>
                       </div>
                       <p className={styles.stepBody}>
-                        {"The reason is the model's own words. Code checks that every transaction it cites is one Thuli fetched for this wallet."}
+                        {"The reason is the model's own words. The transaction is the funding this hold rests on, attached by code from what Thuli fetched for this wallet."}
                       </p>
                     </>
                   ) : (

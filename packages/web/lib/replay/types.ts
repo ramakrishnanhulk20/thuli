@@ -151,6 +151,38 @@ export interface VersionsFile {
   noReply: { robo: number; hopSample: number; hopEliminated: number };
 }
 
+/** One full run of the replay lists, as runs.json holds it. Held means hold or exclude unless a field says otherwise. */
+export interface RunScore {
+  /** The day the ROBO run finished. */
+  date: string;
+  /** The day the Hop samples were asked. */
+  hopDate: string;
+  spentCents: number;
+  wallets: number;
+  /** Wallets the graph's code step settled, with no model called. */
+  settledByCode: number;
+  reviewedByModel: number;
+  tokens: { input: number; output: number };
+  /** First answers the checks refused, each asked a second time. */
+  secondAsks: number;
+  /** Final answers the checks do not accept. */
+  notAccepted: number;
+  farm: { held: number; wallets: number; families: { total: number; touched: number; fullyHeld: number } };
+  other: { wallets: number; hold: number; exclude: number };
+  hopControl: RateWithRange;
+  hopRemoved: Rate;
+}
+
+/** runs.json: the first full run and the run the replay shows, scored the same way under one rulebook. */
+export interface RunsFile {
+  schema: number;
+  rulebook: number;
+  before: RunScore;
+  after: RunScore;
+  /** ROBO wallets whose outcome differs between the two runs. */
+  changed: { wallets: number; onFarmKey: number };
+}
+
 export interface HopBucket {
   screened: number;
   noHistory: number;

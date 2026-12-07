@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import * as motion from 'motion/react-client';
 import { formatInt, formatPercent, formatUsdCents } from '@/lib/format';
-import { loadHop, loadSummary, loadVersions } from '@/lib/replay/load';
+import { loadHop, loadRuns, loadSummary } from '@/lib/replay/load';
 import { Drop } from '../Drop';
 import { CountUp } from './CountUp';
 import styles from './landing.module.css';
@@ -15,7 +15,7 @@ const reveal = (index: number) => ({
 
 export function Measured() {
   const summary = loadSummary();
-  const { v2 } = loadVersions();
+  const { hopControl } = loadRuns().after;
   const hop = loadHop();
   const { farmKey } = summary;
 
@@ -26,12 +26,12 @@ export function Measured() {
       note: `${formatInt(farmKey.held)} of ${formatInt(farmKey.wallets)}, using only chain data from before the first claim.`,
     },
     {
-      value: formatPercent(v2.falseHold.held, v2.falseHold.wallets, 2),
+      value: formatPercent(hopControl.held, hopControl.wallets, 2),
       label: "of Hop's probably-real wallets held by mistake",
-      note: `${v2.falseHold.held} of ${formatInt(v2.falseHold.wallets)} in a random sample, after the model. Code alone: ${formatInt(hop.probablyReal.held)} of ${formatInt(hop.probablyReal.counted)} (${formatPercent(hop.probablyReal.held, hop.probablyReal.counted, 1)}). Hop's list is not proof that a wallet is real.`,
+      note: `${hopControl.held} of ${formatInt(hopControl.wallets)} in a random sample, screened end to end. Code alone, on the whole list: ${formatInt(hop.probablyReal.held)} of ${formatInt(hop.probablyReal.counted)} (${formatPercent(hop.probablyReal.held, hop.probablyReal.counted, 1)}). Hop's list is not proof that a wallet is real.`,
     },
     {
-      value: `$${(summary.run.spentCents / 100 / summary.wallets).toFixed(4)}`,
+      value: `$${(summary.run.spentCents / 100 / summary.wallets).toFixed(5)}`,
       label: 'of SERV credit to screen one wallet',
       note: `Realised: ${formatUsdCents(summary.run.spentCents)} for ${formatInt(summary.wallets)} wallets. Thuli's price is 5 cents a wallet.`,
     },

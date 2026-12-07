@@ -76,7 +76,7 @@ On the `settled` path no model is called at all: the fixed checks set the outcom
 5. The `contested` criterion of `hold_review` was made concrete, so that records with facts on both sides reach the larger model.
 6. Models: the weighing step runs on GPT-5.4 Mini at medium effort and the writer on GPT-6-Luna at low effort. Before it runs a graph, SERV checks that the account's balance covers a worst-case cost for the most expensive model on any step, so the weighing model also sets the lowest balance the account may fall to.
 
-## Measured on 7 December 2026
+## Measured on single wallets, 7 December 2026
 
 - Code-settled wallet: no tokens, 0.5 to 1.6 seconds.
 - Reviewed wallet decided by Jev: about 11,600 tokens in and 250 out, 2 to 4 seconds, about a tenth of a cent.
@@ -85,6 +85,18 @@ On the `settled` path no model is called at all: the fixed checks set the outcom
 - 15 real wallets picked for mixed evidence: all 15 passed Thuli's own checks, and 10 reached the weighing step. Wallets of that kind are about 0.2% of ROBO's reviewed wallets and between 2% and 5% of Hop's.
 
 What these numbers do not cover: they are single wallets per shape, not a full run, and the share of weighed wallets comes from a filter on the facts, not from counting real routes.
+
+## The full run of 7 December 2026
+
+The graph then screened all 35,323 ROBO claim wallets and the two Hop samples, 1,500 wallets Hop kept and 500 it removed.
+
+- ROBO: the first step settled 23,817 wallets with no model, and a model read the other 11,506. All 35,323 answers passed Thuli's own checks as given, with none refused and none asked a second time. Realised: $8.00 of SERV credit by the console balance, 0.023 cents a wallet.
+- The review kept the code's start on 11,505 of the 11,506 wallets it read and raised one hold to a partial reward. On the two Hop samples it changed none.
+- 17 of the 11,506 used more tokens than one review and one reason take, which is what the weighing step costs. That count is read from token use, because the answer does not name the steps that ran.
+- Hop: 1,423 of the 1,500 kept wallets and 435 of the 500 removed ones were settled with no model. 5 of the 1,500 were held, all by the fixed checks, and none of the 500. Realised: $0.11 of SERV credit for the two samples.
+- The writer step returned an empty `cited_tx_hashes` for all but 4 of the 11,506 wallets, which its goal allows. The graph was left as it is. Thuli's own code attaches the wallet's first funding transaction when an answer keeps the code's start and that start rests on funding: `startEvidence` in `packages/core/src/screenGraph.ts`.
+
+What the full run does not cover: it happened once. The README sets it beside the earlier full replay under "Graph sharding".
 
 ## If the graph changes
 

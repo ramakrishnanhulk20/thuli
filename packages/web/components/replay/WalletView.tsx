@@ -187,7 +187,7 @@ function WalletReport({ detail, groups, run, onBack, onOpenFamily, address }: { 
         <p>{`The code's own checks started at ${start.outcome}, rule ${start.rule}.`}</p>
         <p>{`SERV answered on ${serv.mode === 'v3' ? 'the rules graph' : 'a rulebook call'}${serv.secondAsk ? ', on a second ask' : ''}.`}</p>
         {serv.accepted ? null : <p>{"The answer did not pass Thuli's checks, so the code's decision stands."}</p>}
-        <p>{`Screening all ${formatInt(run.wallets)} wallets cost ${formatUsdCents(run.spentCents)} of SERV credit, ${(run.spentCents / run.wallets).toFixed(2)} cents a wallet on average.`}</p>
+        <p>{`Screening all ${formatInt(run.wallets)} wallets cost ${formatUsdCents(run.spentCents)} of SERV credit, ${(run.spentCents / run.wallets).toFixed(3)} cents a wallet on average.`}</p>
         <p>{"A sample of this replay's decisions went to Reppo's judges with every address removed."}</p>
         <Link href="/versions" className={styles.quiet}>
           <span className={styles.quietLabel}>What they blocked, and the rule that changed</span>

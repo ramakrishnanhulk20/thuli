@@ -41,6 +41,8 @@ Nine fixed checks, A1 to A9, run in order and the first match wins. That match i
 
 The model reads the facts and the written rulebook and returns an outcome, a reason of at most 280 characters, and the transactions it cites. It is told the start is usually the answer. It can lower a wallet to a hold, with rule B1. In one narrow case it can raise a held wallet, with rule B2, when the shared links look like ordinary infrastructure. It can never go above the ceiling. The reason on each wallet comes from this model, but the code owns every limit: the ceiling, the output checks and the vault's per-wallet cap.
 
+The replay's latest run uses a graph that cuts this step into smaller ones: code settles a wallet with no link of its own, and a model is called only for a linked wallet. The steps and the measured difference are on [Graph sharding](/docs/graph-sharding).
+
 ## Step 4. Code checks the answer like untrusted input
 
 A model can err or be steered by text it was shown, so its answer is checked as if a stranger wrote it:

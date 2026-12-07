@@ -1,11 +1,11 @@
-// Covers the case file loader, the percent and cent text helpers, and the shape of versions.json and hop.json against
-// the real files. It does not cover drawing, the scroll pin, the count-up or the circles; those need a browser.
+// Covers the case file loader, the percent and cent text helpers, and the shape of versions.json, hop.json and
+// runs.json against the real files. It does not cover drawing, the scroll pin, the count-up or the circles; those need a browser.
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { formatPercent, formatUsdCents } from '../lib/format';
 import { buildCaseFile, CASE_WALLET, CaseFileError } from '../lib/replay/caseFile';
-import { loadFamily, loadHop, loadShard, loadSummary, loadVersions } from '../lib/replay/load';
+import { loadFamily, loadHop, loadRuns, loadShard, loadSummary, loadVersions } from '../lib/replay/load';
 import type { FamilyFile, WalletShard, WebSummary } from '../lib/replay/types';
 
 const root = path.join(import.meta.dirname, '..', 'public', 'replay');
@@ -104,6 +104,33 @@ describe('versions.json and hop.json', () => {
     expect(versions.v2.feedback.total).toBe(versions.verdicts.length);
     expect(versions.v2.feedback.right).toBe(released);
     expect(versions.v1.feedback.right).toBe(blockedByV1);
+  });
+});
+
+describe('runs.json', () => {
+  const runs = loadRuns(root);
+
+  it('describes, as its later run, the very run the replay files hold', () => {
+    expect(runs.rulebook).toBe(summary.run.rulebook);
+    expect(runs.after.date).toBe(summary.run.date);
+    expect(runs.after.spentCents).toBe(summary.run.spentCents);
+    expect(runs.after.wallets).toBe(summary.wallets);
+    expect(runs.after.farm).toMatchObject({ held: summary.farmKey.held, wallets: summary.farmKey.wallets });
+    expect(runs.after.other).toMatchObject({ hold: summary.outcomes.other.hold, exclude: summary.outcomes.other.exclude });
+  });
+
+  it('holds counts that add up in both runs, on the same wallets', () => {
+    for (const run of [runs.before, runs.after]) {
+      expect(run.settledByCode + run.reviewedByModel).toBe(run.wallets);
+      expect(run.farm.wallets + run.other.wallets).toBe(run.wallets);
+      expect(run.hopControl.held).toBeLessThanOrEqual(run.hopControl.wallets);
+      expect(run.hopControl.low).toBeLessThanOrEqual(run.hopControl.rate);
+      expect(run.hopControl.rate).toBeLessThanOrEqual(run.hopControl.high);
+    }
+    expect(runs.before.wallets).toBe(runs.after.wallets);
+    expect(runs.before.hopControl.wallets).toBe(runs.after.hopControl.wallets);
+    expect(runs.before.date < runs.after.date).toBe(true);
+    expect(runs.changed.onFarmKey).toBeLessThanOrEqual(runs.changed.wallets);
   });
 });
 

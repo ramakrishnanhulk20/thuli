@@ -1,9 +1,9 @@
 ---
 title: Found while building
-description: Measured notes on SERV Reasoning from one build in November 2026, offered as feedback.
+description: Measured notes on SERV Reasoning from one build in November and December 2026, offered as feedback.
 ---
 
-These are notes from one build in November 2026 on a beta feature, offered as feedback. The behaviour may have changed since.
+These are notes from one build in November and December 2026 on a beta feature, offered as feedback. The behaviour may have changed since.
 
 ## Replies without a schema
 
@@ -25,7 +25,7 @@ SERV checks a graph run's input strictly against the graph's own schema and does
 
 ## Cost
 
-Realised cost, measured from the console balance: a graph run cost about 0.09 cents and a v2 call about 0.03 cents in these runs. Realised spend for all 35,323 ROBO wallets was $17.51 by the console balance, which is 0.050 cents a wallet. Token counts are not the bill. Thuli reports spend from the balance, not from token counts.
+Realised cost, measured from the console balance: in the first full run a graph run cost about 0.09 cents and a v2 call about 0.03 cents. Realised spend for all 35,323 ROBO wallets in that run was $17.51, which is 0.050 cents a wallet. The second full run, on the sharded graph, cost $8.00, 0.023 cents a wallet, because a wallet settled by the graph's code step uses no model tokens. Token counts are not the bill: the second run read 135.3 million tokens against 104.5 million and cost less than half. Thuli reports spend from the balance, not from token counts.
 
 ## Speed and limits
 
@@ -33,8 +33,14 @@ No rate limit was reached at 40 v2 calls and 32 graph calls at once. A v2 call t
 
 ## Output discipline
 
-Across 35,323 wallets, 1,679 first answers were refused by Thuli's checks. A second ask on the same route fixed 1,651 of them. Of the other 28, 17 stayed refused, and the code replaced 11 with its own decision, because a shared funder alone cannot hold a wallet. Two more answers, never asked a second time, are refused by today's checks. The 17 and the 2 are 19 wallets, and they are held. Most of the 1,679 first refusals, 1,509, were reasons over the 280 character cap. The checks also caught 60 answers citing a transaction Thuli never fetched and 44 with malformed hashes. Thuli accepts a cited hash only if it fetched that transaction for that wallet, and an answer that fails a check never raises a wallet.
+In the first full run, across 35,323 wallets, 1,679 first answers were refused by Thuli's checks. A second ask on the same route fixed 1,651 of them. Of the other 28, 17 stayed refused, and the code replaced 11 with its own decision, because a shared funder alone cannot hold a wallet. Two more answers, never asked a second time, are refused by today's checks. The 17 and the 2 are 19 wallets, and they are held. Most of the 1,679 first refusals, 1,509, were reasons over the 280 character cap. The checks also caught 60 answers citing a transaction Thuli never fetched and 44 with malformed hashes. Thuli accepts a cited hash only if it fetched that transaction for that wallet, and an answer that fails a check never raises a wallet.
+
+On the sharded graph the same 35,323 wallets produced no refused answer. Each model step there answers one small question in a fixed form, and a code step at the end checks the finished answer. See [Graph sharding](/docs/graph-sharding).
+
+## Citations
+
+The sharded graph's writer step was told to copy the transactions its reason rests on, or to return an empty list. It nearly always took the empty list: across the 11,506 wallets it wrote a reason for, it listed a transaction for 4. Thuli now attaches the wallet's first funding transaction in its own code when the decision rests on funding.
 
 ## Judgement
 
-Across 35,323 wallets the model never used its one permitted raise. Its own holds were where outside feedback disagreed most, which led to rulebook version 2. Thuli publishes both versions side by side on [the versions page](/docs/versions).
+In the first full run the model never used its one permitted raise across 35,323 wallets. On the sharded graph the review used it once in the 11,506 wallets it read. Its own holds were where outside feedback disagreed most, which led to rulebook version 2. Thuli publishes both versions side by side on [the versions page](/docs/versions).
