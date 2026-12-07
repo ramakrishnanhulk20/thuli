@@ -6,7 +6,7 @@
   "dependencies": {
     "@thuli/core": "0.1.0",
     "@thuli/store": "0.1.0",
-    "viem": "2.57.11",
+    "viem": "2.58.10",
     "zod": "4.6.7"
   },
   "devDependencies": {
