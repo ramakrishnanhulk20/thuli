@@ -4,7 +4,7 @@ import type { Facts } from './facts.ts';
 import { GraphAnswer, GraphRecord, VERDICTS } from './graph.ts';
 import { MALFORMED_HASH_CAUSE, reasonHashes } from './hex.ts';
 import { leastGenerous, type Outcome } from './outcome.ts';
-import { fromScreenAnswer, screenRecordCheck, toScreenInput } from './screenGraph.ts';
+import { fromScreenAnswer, screenRecordCheck, startEvidence, toScreenInput } from './screenGraph.ts';
 import type { Settings } from './settings.ts';
 import { computeStart, type FixedRule } from './start.ts';
 
@@ -184,7 +184,14 @@ function screenAnswer(raw: unknown, _record: GraphRecord, wallet: ScreenedWallet
   const { ceiling } = computeCeiling(wallet.facts, wallet.settings);
   const recordCheck = screenRecordCheck(toScreenInput(wallet.facts, wallet.settings));
   const read = fromScreenAnswer(raw, { start, ceiling, recordCheck });
-  return read.ok ? { ok: true, answer: read.answer } : read;
+  if (!read.ok) return read;
+  const { answer } = read;
+  // The writer step may list the transactions its reason rests on, and on a full replay it did so for 4 of 11,506
+  // wallets. So when an answer keeps the code's start and lists none, the code attaches the start's own evidence, and a
+  // kept hold still shows the funding it rests on. validateDecision checks the list like any other (C13).
+  const keptStart = answer.action === start.outcome && answer.rule === start.rule;
+  const cited = keptStart && answer.cited_tx_hashes.length === 0 ? startEvidence(wallet.facts, wallet.settings, start) : answer.cited_tx_hashes;
+  return { ok: true, answer: { ...answer, cited_tx_hashes: cited } };
 }
 
 /**
@@ -192,7 +199,8 @@ function screenAnswer(raw: unknown, _record: GraphRecord, wallet: ScreenedWallet
  * input is the wallet's facts and the campaign's numbers with no start, because its first step is code that works
  * the fixed checks out itself. Its answer carries that step's start, ceiling and a fingerprint of the record, and
  * the translation refuses an answer where any of the three is not Thuli's own (C62). It has a field for a funding
- * burst and for a traced funder, so it carries every record.
+ * burst and for a traced funder, so it carries every record. An answer that keeps the code's start and names no
+ * transaction leaves here with the start's own evidence attached (startEvidence).
  */
 export const GRAPH_SCREEN: GraphVersion = Object.freeze({
   graphId: 'gr_cf3e9f55b5272828',

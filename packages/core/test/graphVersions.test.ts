@@ -1,14 +1,16 @@
 // Not covered here: whether the live g1 graph accepts this input and answers in this shape (the live prove-slice run
-// shows that), and the checks validateDecision runs on the rule, the reason and the cited hashes (decision.test.ts).
+// shows that), which transactions the start rests on (startEvidence, screenGraph.test.ts), and every check
+// validateDecision runs on the rule, the reason and the cited hashes (decision.test.ts).
 import { describe, expect, it } from 'vitest';
 import { ZodError } from 'zod';
 import { computeCeiling } from '../src/ceiling.ts';
-import { toGraphRecord, type GraphRecord } from '../src/graph.ts';
+import { validateDecision } from '../src/decision.ts';
+import { decisionFromGraphAnswer, toGraphRecord, type GraphRecord } from '../src/graph.ts';
 import { GRAPH_G1, GRAPH_SCREEN, graphVersion, GraphVersionError, type ScreenedWallet } from '../src/graphVersions.ts';
 import { SCREEN_MISMATCH_CAUSE, SCREEN_OTHER_RECORD_CAUSE, toScreenInput } from '../src/screenGraph.ts';
 import { DEFAULT_SETTINGS } from '../src/settings.ts';
 import { computeStart } from '../src/start.ts';
-import { facts, script } from './graphFixtures.ts';
+import { contextFor, facts, GOOD_REASON, HASHES, script } from './graphFixtures.ts';
 
 const FUNDING_TX = `0x${'a1'.repeat(32)}`;
 const SWEEP_TX = `0x${'b2'.repeat(32)}`;
@@ -295,6 +297,33 @@ describe('thuli-screen: the wallet goes in whole, and the answer must agree with
     const answer = await settledAnswer(wallet);
     const read = GRAPH_SCREEN.toAnswer(JSON.stringify(answer), recordOf(wallet), wallet);
     expect(read).toMatchObject({ ok: true, answer: { action: 'partial', rule: 'A8', cited_tx_hashes: [] } });
+  });
+
+  const FUNDED_TOGETHER = { size: 22, sameFunderWithinWindow: 22, sweptToSharedCollector: false, authoredEvidence: false, linkedByWallet: false };
+  const farmWallet: ScreenedWallet = { facts: facts({ walletAgeDays: 400, group: FUNDED_TOGETHER, evidenceTxs: [...HASHES] }), settings: DEFAULT_SETTINGS };
+  // What the graph answers after a review: the writer step's words, and the list of transactions it chose to name.
+  const reviewedAnswer = async (wallet: ScreenedWallet, action: string, cited: string[]): Promise<string> => {
+    const [fixedChecks, finalChecks] = await scripts;
+    const { result } = fixedChecks(toScreenInput(wallet.facts, wallet.settings));
+    return JSON.stringify(finalChecks({ checks: result, evidence_tx_hashes: wallet.facts.evidenceTxs, chosen_action: action, verdict: 'unclear', reason: GOOD_REASON, cited_tx_hashes: cited }));
+  };
+
+  it('attaches the funding a kept hold rests on when the writer names no transaction, and Thuli accepts it (C13)', async () => {
+    const read = GRAPH_SCREEN.toAnswer(await reviewedAnswer(farmWallet, 'hold', []), recordOf(farmWallet), farmWallet);
+    expect(read).toMatchObject({ ok: true, answer: { action: 'hold', rule: 'A4', reason: GOOD_REASON, cited_tx_hashes: [HASHES[0]] } });
+    if (!read.ok) throw new Error('unreachable');
+    const context = contextFor(farmWallet.facts, farmWallet.settings);
+    const made = decisionFromGraphAnswer(read.answer, farmWallet.settings, 0);
+    if (!made.ok) throw new Error('unreachable');
+    const checked = validateDecision(made.decision, context);
+    expect(checked).toMatchObject({ accepted: true, decision: { action: 'hold', rule: 'A4', citedTxs: [HASHES[0]] } });
+  });
+
+  it('leaves the list alone when the writer named a transaction, or when the review moved the wallet off the start', async () => {
+    const named = GRAPH_SCREEN.toAnswer(await reviewedAnswer(farmWallet, 'hold', [HASHES[2]]), recordOf(farmWallet), farmWallet);
+    expect(named).toMatchObject({ ok: true, answer: { action: 'hold', rule: 'A4', cited_tx_hashes: [HASHES[2]] } });
+    const raised = GRAPH_SCREEN.toAnswer(await reviewedAnswer(farmWallet, 'partial', []), recordOf(farmWallet), farmWallet);
+    expect(raised).toMatchObject({ ok: true, answer: { action: 'partial', rule: 'B2', cited_tx_hashes: [] } });
   });
 
   it('refuses an answer whose start or ceiling is not what our own code gives for the wallet (C62)', async () => {

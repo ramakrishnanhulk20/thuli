@@ -21,6 +21,7 @@ import {
   ScreenAnswer,
   ScreenInput,
   screenRecordCheck,
+  startEvidence,
   toScreenInput,
   type ScreenPath,
 } from '../src/screenGraph.ts';
@@ -463,6 +464,69 @@ describe('fromScreenAnswer', () => {
     expect(fromScreenAnswer({ ...good, path: 'fast_lane' }, ours)).toEqual(format);
     expect(fromScreenAnswer(`${JSON.stringify(good)} thanks`, ours)).toEqual({ ok: false, cause: 'the model reply was not valid JSON' });
     expect(fromScreenAnswer('x'.repeat(16_385), ours)).toEqual({ ok: false, cause: 'the model reply was too long to check' });
+  });
+});
+
+describe('startEvidence', () => {
+  const FUNDED_TOGETHER = { size: 22, sameFunderWithinWindow: 22, sweptToSharedCollector: false, authoredEvidence: false, linkedByWallet: false };
+  const WALLET_FUNDER = { address: FUNDER, kind: 'wallet', fanoutInList: 22, hopsTraced: 3 } as const;
+  const evidence = (wallet: Facts, settings: Settings = DEFAULT_SETTINGS) => startEvidence(wallet, settings, computeStart(wallet, settings));
+
+  it('names the first funding transaction for a group hold when the group was funded by one source', () => {
+    const wallet = facts({ walletAgeDays: 2, txCountAtSnapshot: 0, firstFunder: WALLET_FUNDER, group: FUNDED_TOGETHER, evidenceTxs: [...HASHES] });
+    expect(computeStart(wallet, DEFAULT_SETTINGS)).toEqual({ outcome: 'hold', rule: 'A4' });
+    expect(evidence(wallet)).toEqual([HASHES[0]]);
+  });
+
+  it('names nothing for a group linked some other way, where the funding is not what the hold rests on', () => {
+    for (const sameFunderWithinWindow of [null, 0, 1, DEFAULT_SETTINGS.groupMinSize - 1]) {
+      const wallet = facts({ firstFunder: WALLET_FUNDER, group: { ...FUNDED_TOGETHER, sameFunderWithinWindow, linkedByWallet: true }, evidenceTxs: [...HASHES] });
+      expect(computeStart(wallet, DEFAULT_SETTINGS).rule).toBe('A4');
+      expect(evidence(wallet)).toEqual([]);
+    }
+  });
+
+  it('names it for a shared funder hold and for a funding burst, and for nothing else the fixed checks decide', () => {
+    const sharedFunder = facts({ firstFunder: { ...WALLET_FUNDER, fanoutInList: DEFAULT_SETTINGS.funderFanoutMin } });
+    expect(computeStart(sharedFunder, DEFAULT_SETTINGS).rule).toBe('A5');
+    expect(evidence(sharedFunder)).toEqual([HASHES[0]]);
+
+    const burst = facts({ fundingBurst: { wallets: 40 } });
+    expect(computeStart(burst, DEFAULT_SETTINGS)).toEqual({ outcome: 'partial', rule: 'A8' });
+    expect(evidence(burst)).toEqual([HASHES[0]]);
+    expect(evidence(burst, { ...DEFAULT_SETTINGS, allowPartial: false })).toEqual([HASHES[0]]);
+
+    const quiet = facts({ walletAgeDays: 12, txCountAtSnapshot: 3 });
+    expect(computeStart(quiet, DEFAULT_SETTINGS).rule).toBe('A8');
+    expect(evidence(quiet)).toEqual([]);
+    expect(evidence(facts())).toEqual([]);
+    expect(evidence(facts({ accountType: 'contract' }))).toEqual([]);
+    expect(evidence(facts({ sharedDepositAddress: { sharedWithClaimants: 3 } }))).toEqual([]);
+    expect(evidence(facts({ claimPaidToOtherAddress: true }))).toEqual([]);
+  });
+
+  it('names nothing without a funder, even when the evidence list has entries, because the first is then not a funding', () => {
+    const wallet = facts({ firstFunder: null, group: FUNDED_TOGETHER, evidenceTxs: [...HASHES] });
+    expect(computeStart(wallet, DEFAULT_SETTINGS).rule).toBe('A4');
+    expect(evidence(wallet)).toEqual([]);
+    expect(evidence(facts({ firstFunder: WALLET_FUNDER, group: FUNDED_TOGETHER, evidenceTxs: [] }))).toEqual([]);
+  });
+
+  it('only ever names the first fetched transaction of a wallet with a funder, on 20,000 random wallets and settings (C13)', () => {
+    const rng = seeded(77);
+    let named = 0;
+    for (let run = 0; run < FUZZ_RUNS; run += 1) {
+      const wallet = randomFacts(rng);
+      const settings = randomSettings(rng);
+      const start = computeStart(wallet, settings);
+      const list = startEvidence(wallet, settings, start);
+      if (list.length === 0) continue;
+      named += 1;
+      expect(list).toEqual([wallet.evidenceTxs[0]]);
+      expect(wallet.firstFunder).not.toBeNull();
+      expect(['A3', 'A4', 'A5', 'A8']).toContain(start.rule);
+    }
+    expect(named).toBeGreaterThan(500);
   });
 });
 

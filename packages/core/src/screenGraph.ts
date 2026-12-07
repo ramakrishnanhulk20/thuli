@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { inFundingBurst } from './ceiling.ts';
 import { DECISION_RULES, NOT_FETCHED_CAUSE } from './decision.ts';
 import { ACCOUNT_TYPES, FACT_NAMES, MAX_EVIDENCE_TXS, TxHash, type Facts } from './facts.ts';
 import { GRAPH_FUNDER_KINDS, GraphAnswer, toGraphRecord, VERDICTS } from './graph.ts';
@@ -183,6 +184,31 @@ const REFUSAL_CAUSES = new Map<string, string>([
 
 // A real answer is well under 2 KB. Anything far larger is refused before JSON.parse ever sees it (C41).
 const MAX_ANSWER_CHARS = 16_384;
+
+/**
+ * The transactions a fixed-check start rests on, from the wallet's own fetched evidence. Today that is one
+ * transaction, the wallet's first funding, and only when the start reads who funded it: a linked group funded by one
+ * source in a short window (A3, A4), a first funder shared with other claim wallets (A5), or a funding burst (A8).
+ * Both facts collectors put the first funding transaction first and drop it whenever they drop the funder, so that
+ * entry is the only one whose meaning the list's order fixes. No other entry is guessed at, and a start that rests on
+ * anything else gets none.
+ */
+export function startEvidence(facts: Facts, settings: Settings, start: Start): string[] {
+  const firstFunding = facts.firstFunder === null ? undefined : facts.evidenceTxs[0];
+  if (firstFunding === undefined) return [];
+  const together = facts.group?.sameFunderWithinWindow ?? null;
+  switch (start.rule) {
+    case 'A3':
+    case 'A4':
+      return together !== null && together >= settings.groupMinSize ? [firstFunding] : [];
+    case 'A5':
+      return [firstFunding];
+    case 'A8':
+      return inFundingBurst(facts, settings) ? [firstFunding] : [];
+    default:
+      return [];
+  }
+}
 
 /**
  * Reads the screening graph's reply as our answer. The reply is untrusted input (C13): a string must be exactly one
