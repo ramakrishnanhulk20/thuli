@@ -13,6 +13,9 @@ import {
   APPEAL_LOOKUP_EXPIRED,
   APPEAL_LOOKUP_MAX_SECONDS,
   APPEAL_MAYBE_PAID,
+  APPEAL_REVIEW_MAX_TRIES,
+  APPEAL_REVIEW_NO_ANSWER,
+  APPEAL_REVIEW_NO_RECORD,
   APPEALS_DAY_COUNTER,
   APPEALS_DAY_MAX,
   APPEALS_PER_CAMPAIGN_DAY,
@@ -20,18 +23,22 @@ import {
   campaignAppealsCounter,
   clearAppealSubmitting,
   countUnclearSubmit,
+  endAppealReview,
   getAppeal,
   markAppealSubmitting,
   markAppealUnchecked,
   noteAppealEval,
   ownerAppeals,
   recordAppealCheck,
+  recordAppealReview,
   releaseAppeal,
   sameDecision,
   settleAppeal,
   settleRefusal,
   takeAppeal,
+  takeAppealReview,
   type AppealInput,
+  type AppealReviewRecord,
 } from '../src/appeals.ts';
 import {
   addAsk,
@@ -65,7 +72,7 @@ const APPEAL_SIGNATURE = `0x${'cd'.repeat(65)}`;
 const TEXT = 'This wallet is mine alone; the shared funder is an exchange I use.';
 const OWNER_NOTE = 'Checked by hand: one person.';
 const RECORD = { walletAgeDays: 400, txCount: 90, firstFunderKind: 'exchange', groupSize: null };
-const PUBLIC_APPEAL_KEYS = ['checkStatus', 'checkedAt', 'filedAt', 'newAction', 'outcome', 'reppoEvalId', 'reppoNote', 'reppoRoute', 'settledAt'];
+const PUBLIC_APPEAL_KEYS = ['checkStatus', 'checkedAt', 'filedAt', 'newAction', 'outcome', 'reppoEvalId', 'reppoNote', 'reppoRoute', 'review', 'settledAt'];
 const FACTS = { ageDays: 400, txCount: 90, accountType: 'eoa', funder: null, burstWallets: null, groupSize: null, missing: [] };
 
 function plus(seconds: number): Date {
@@ -124,7 +131,7 @@ for (const { name, open } of TARGETS) {
     async function decided(
       n: number,
       action: Outcome,
-      options: { record?: Record<string, unknown>; campaignId?: string } = {},
+      options: { record?: Record<string, unknown>; campaignId?: string; facts?: Record<string, unknown> } = {},
     ): Promise<{ slot: number | null } | null> {
       const campaignId = options.campaignId ?? CAMPAIGN;
       expect(await addAsk(db, { campaignId, wallet: wallet(n), signedAt: 1_800_000_000, signature: SIGNATURE }, NOW)).toBe('queued');
@@ -140,7 +147,7 @@ for (const { name, open } of TARGETS) {
           reason: `Decided ${action} on the funder trail.`,
           citedTxs: [],
           notChecked: [],
-          facts: FACTS,
+          facts: { ...FACTS, ...options.facts },
           servRequestId: 'run-1',
           ...(options.record === undefined ? {} : { record: options.record }),
         },
@@ -210,6 +217,7 @@ for (const { name, open } of TARGETS) {
         outcome: 'open',
         newAction: null,
         settledAt: null,
+        review: null,
       });
       expect(await getAppeal(db, CAMPAIGN, wallet(9))).toBeNull();
     });
@@ -369,6 +377,7 @@ for (const { name, open } of TARGETS) {
         outcome: 'open',
         newAction: null,
         settledAt: null,
+        review: null,
       };
       expect(await getAppeal(db, CAMPAIGN, wallet(1))).toEqual(shown);
       expect((await getAsk(db, CAMPAIGN, wallet(1)))?.appeal).toEqual(shown);
@@ -962,6 +971,169 @@ for (const { name, open } of TARGETS) {
       expect(await askRow(1)).toMatchObject({ action: 'full', share_bps: 10_000, slot: 1, reversed_by_appeal: true });
     });
 
+    describe('the appeal review', () => {
+      const REVIEW: AppealReviewRecord = {
+        advice: 'reverse',
+        reason: 'A second look at the same facts would give a partial reward.',
+        kind: 'judged',
+        secondAction: 'partial',
+        reasonBacked: false,
+        gap: 'The reason names a sweep the record does not show.',
+        requestId: 'run-review-1',
+      };
+      const WAIT = 600;
+      const publicViews = async (n: number) => [
+        await getAppeal(db, CAMPAIGN, wallet(n)),
+        (await getAsk(db, CAMPAIGN, wallet(n)))?.appeal,
+        (await board(db, CAMPAIGN, 10)).find((row) => row.wallet === wallet(n))?.appeal,
+      ];
+      const owned = async (n: number) => (await ownerAppeals(db, CAMPAIGN)).find((row) => row.wallet === wallet(n));
+
+      it('C66: hands an open appeal out with the decision and what the ask kept, counts the call, waits before a second, and never makes a third', async () => {
+        await createCampaign(db, terms());
+        expect(await decided(1, 'hold', { record: RECORD })).toEqual({ slot: null });
+        expect(await addAppeal(db, appeal(1), NOW)).toBe('queued');
+        const first = await takeAppealReview(db, plus(1), WAIT);
+        expect(first).toEqual({
+          campaignId: CAMPAIGN,
+          wallet: wallet(1),
+          tries: 1,
+          action: 'hold',
+          rule: 'A9',
+          reason: 'Decided hold on the funder trail.',
+          record: RECORD,
+          funder: null,
+        });
+        expect(await takeAppealReview(db, plus(WAIT), WAIT)).toBeNull();
+        expect(await takeAppealReview(db, plus(WAIT + 1), WAIT)).toMatchObject({ wallet: wallet(1), tries: 2 });
+        // The second call is still out: until its own wait has passed, nothing is handed out and nothing is ended.
+        expect(await takeAppealReview(db, plus(2 * WAIT), WAIT)).toBeNull();
+        expect(await owned(1)).toMatchObject({ reviewTries: APPEAL_REVIEW_MAX_TRIES, review: null, reviewNote: null });
+        // It never reported back, so the next take after its wait ends the review with fixed words and still makes no third call.
+        expect(await takeAppealReview(db, plus(100_000), WAIT)).toBeNull();
+        expect(await owned(1)).toMatchObject({ reviewTries: APPEAL_REVIEW_MAX_TRIES, review: null, reviewNote: APPEAL_REVIEW_NO_ANSWER });
+        expect(await recordAppealReview(db, { campaignId: CAMPAIGN, wallet: wallet(1) }, REVIEW, plus(100_001))).toBe(false);
+        await expect(db.query('UPDATE appeals SET review_tries = 3 WHERE wallet = $1', [wallet(1)])).rejects.toThrow(StoreError);
+      });
+
+      it('C59: what is handed out holds the funder the ask kept and nothing of the appeal itself', async () => {
+        await createCampaign(db, terms());
+        const funder = { address: wallet(77), kind: 'exchange', fanout: 3, hops: 0 };
+        expect(await decided(1, 'hold', { record: RECORD, facts: { funder } })).toEqual({ slot: null });
+        expect(await addAppeal(db, appeal(1), NOW)).toBe('queued');
+        const taken = await takeAppealReview(db, plus(1), WAIT);
+        expect(taken?.funder).toEqual({ address: wallet(77), hops: 0 });
+        const handed = JSON.stringify(taken);
+        for (const hidden of [TEXT, appealTextHash(TEXT), APPEAL_SIGNATURE.slice(2), SIGNATURE.slice(2)]) expect(handed).not.toContain(hidden);
+      });
+
+      it('keeps the first advice written, shows it in every public view, and leaves the ask, the outside check and the count of calls alone', async () => {
+        await createCampaign(db, terms());
+        expect(await decided(1, 'hold', { record: RECORD })).toEqual({ slot: null });
+        expect(await addAppeal(db, appeal(1), NOW)).toBe('queued');
+        const askBefore = await askRow(1);
+        expect(await recordAppealReview(db, key(1), REVIEW, plus(1))).toBe(false);
+        expect(await takeAppealReview(db, plus(1), WAIT)).toMatchObject({ tries: 1 });
+        expect(await recordAppealReview(db, key(1), REVIEW, plus(2))).toBe(true);
+        expect(await recordAppealReview(db, key(1), { ...REVIEW, advice: 'uphold' }, plus(3))).toBe(false);
+        const { requestId, ...shown } = REVIEW;
+        for (const view of await publicViews(1)) expect(view?.review).toEqual({ ...shown, reviewedAt: plus(2) });
+        expect(JSON.stringify(await publicViews(1))).not.toContain(requestId);
+        expect(await owned(1)).toMatchObject({ reviewTries: 1, reviewRequestId: requestId, reviewNote: null, checkStatus: 'queued', outcome: 'open' });
+        expect(await askRow(1)).toEqual(askBefore);
+        expect(await takeAppealReview(db, plus(100_000), WAIT)).toBeNull();
+        expect(await takeAppeal(db, plus(4), 60, 3)).toMatchObject({ wallet: wallet(1) });
+      });
+
+      it('C17: advice binds no settlement, whichever way it points', async () => {
+        await createCampaign(db, terms());
+        for (const n of [1, 2]) {
+          expect(await decided(n, 'hold', { record: RECORD })).toEqual({ slot: null });
+          expect(await addAppeal(db, appeal(n), plus(n))).toBe('queued');
+          expect(await takeAppealReview(db, plus(10), WAIT)).toMatchObject({ wallet: wallet(n) });
+        }
+        expect(await recordAppealReview(db, key(1), { ...REVIEW, advice: 'uphold', secondAction: 'hold' }, plus(11))).toBe(true);
+        expect(await recordAppealReview(db, key(2), REVIEW, plus(11))).toBe(true);
+        expect(await settleAppeal(db, { campaignId: CAMPAIGN, wallet: wallet(1), outcome: 'reversed', newAction: 'full', ownerNote: null }, plus(12))).toEqual({ slot: 1 });
+        expect(await settleAppeal(db, { campaignId: CAMPAIGN, wallet: wallet(2), outcome: 'upheld', newAction: null, ownerNote: null }, plus(12))).toEqual({ slot: null });
+        expect((await getAppeal(db, CAMPAIGN, wallet(1)))?.review?.advice).toBe('uphold');
+        expect((await getAppeal(db, CAMPAIGN, wallet(2)))?.review?.advice).toBe('reverse');
+      });
+
+      it('ends, with a fixed cause and no call counted, a review that can never be made, and hands out the next one that can', async () => {
+        await createCampaign(db, terms());
+        await failed(1);
+        expect(await decided(2, 'hold')).toEqual({ slot: null });
+        expect(await decided(3, 'hold', { record: RECORD })).toEqual({ slot: null });
+        expect(await decided(4, 'hold', { record: RECORD })).toEqual({ slot: null });
+        for (const n of [1, 2, 3, 4]) expect(await addAppeal(db, appeal(n), plus(n))).toBe('queued');
+        await db.query("UPDATE asks SET rule = 'A4' WHERE campaign_id = $1 AND wallet = $2", [CAMPAIGN, wallet(3)]);
+        expect(await takeAppealReview(db, plus(10), WAIT)).toMatchObject({ wallet: wallet(4), tries: 1 });
+        expect((await ownerAppeals(db, CAMPAIGN)).map((row) => [row.reviewTries, row.reviewNote])).toEqual([
+          [0, APPEAL_REVIEW_NO_RECORD],
+          [0, APPEAL_REVIEW_NO_RECORD],
+          [0, APPEAL_DECISION_CHANGED],
+          [1, null],
+        ]);
+        for (const n of [1, 2, 3]) {
+          for (const view of await publicViews(n)) expect(view?.review).toBeNull();
+          expect(await recordAppealReview(db, key(n), REVIEW, plus(11))).toBe(false);
+        }
+      });
+
+      it('never hands out a settled appeal', async () => {
+        await createCampaign(db, terms());
+        expect(await decided(1, 'hold', { record: RECORD })).toEqual({ slot: null });
+        expect(await addAppeal(db, appeal(1), NOW)).toBe('queued');
+        expect(await settleAppeal(db, { campaignId: CAMPAIGN, wallet: wallet(1), outcome: 'upheld', newAction: null, ownerNote: null }, plus(1))).toEqual({ slot: null });
+        expect(await takeAppealReview(db, plus(2), WAIT)).toBeNull();
+        expect(await owned(1)).toMatchObject({ reviewTries: 0, review: null, reviewNote: null });
+      });
+
+      it('endAppealReview ends a review with no advice, once, and nothing is written or handed out after it', async () => {
+        await createCampaign(db, terms());
+        expect(await decided(1, 'hold', { record: RECORD })).toEqual({ slot: null });
+        expect(await addAppeal(db, appeal(1), NOW)).toBe('queued');
+        expect(await takeAppealReview(db, plus(1), WAIT)).toMatchObject({ tries: 1 });
+        expect(await endAppealReview(db, key(1), plus(2), 'the review gave no usable answer')).toBe(true);
+        expect(await endAppealReview(db, key(1), plus(3), 'another cause')).toBe(false);
+        expect(await recordAppealReview(db, key(1), REVIEW, plus(3))).toBe(false);
+        expect(await takeAppealReview(db, plus(100_000), WAIT)).toBeNull();
+        expect(await owned(1)).toMatchObject({ reviewTries: 1, review: null, reviewNote: 'the review gave no usable answer' });
+        for (const view of await publicViews(1)) expect(view?.review).toBeNull();
+        expect(await endAppealReview(db, key(9), plus(3), 'no such appeal')).toBe(false);
+      });
+
+      it('C13, C34: refuses a review whose words or texts are not what core allows, before anything is written', async () => {
+        await createCampaign(db, terms());
+        expect(await decided(1, 'hold', { record: RECORD })).toEqual({ slot: null });
+        expect(await addAppeal(db, appeal(1), NOW)).toBe('queued');
+        expect(await takeAppealReview(db, plus(1), WAIT)).toMatchObject({ tries: 1 });
+        const bad: Partial<Record<keyof AppealReviewRecord, unknown>>[] = [
+          { advice: 'approve' },
+          { kind: 'guessed' },
+          { secondAction: 'bonus' },
+          { reasonBacked: 'yes' },
+          { reason: '' },
+          { reason: 'x'.repeat(281) },
+          { reason: 'See https://example.com for more.' },
+          { reason: 'Line one.\nLine two.' },
+          { gap: 'Line one.\nLine two.' },
+          { gap: 'x'.repeat(281) },
+          { requestId: 'run 1' },
+          { requestId: 'x'.repeat(129) },
+        ];
+        for (const change of bad) {
+          await expect(recordAppealReview(db, key(1), { ...REVIEW, ...change } as AppealReviewRecord, plus(2))).rejects.toThrow(StoreError);
+        }
+        await expect(endAppealReview(db, key(1), plus(2), 'Line one.\nLine two.')).rejects.toThrow(StoreError);
+        await expect(endAppealReview(db, key(1), plus(2), 'x'.repeat(121))).rejects.toThrow(StoreError);
+        await expect(takeAppealReview(db, plus(2), 0)).rejects.toThrow(StoreError);
+        expect(await owned(1)).toMatchObject({ review: null, reviewNote: null });
+        expect(await recordAppealReview(db, key(1), { ...REVIEW, gap: null, requestId: null, secondAction: null, reasonBacked: null }, plus(3))).toBe(true);
+      });
+    });
+
     it('C34, C40: the public views hold only the public appeal fields, never the text, hash, signature, note or record', async () => {
       await createCampaign(db, terms());
       expect(await decided(1, 'hold', { record: { ...RECORD, secretMarker: 'record-only-marker' } })).toEqual({ slot: null });
@@ -997,7 +1169,7 @@ for (const { name, open } of TARGETS) {
 
 // The functions whose answers anyone may see. None may name a private appeal column or the ask's record (C40).
 describe('C40 public query scan', () => {
-  it("no public read selects text, text_hash, signature, owner_note, record, Reppo's verdict values, check_note or the submit mark", async () => {
+  it("no public read selects text, text_hash, signature, owner_note, record, Reppo's verdict values, check_note, the submit mark or the review's private columns", async () => {
     const sources = {
       'appeals.ts': await readFile(new URL('../src/appeals.ts', import.meta.url), 'utf8'),
       'campaigns.ts': await readFile(new URL('../src/campaigns.ts', import.meta.url), 'utf8'),
@@ -1009,7 +1181,7 @@ describe('C40 public query scan', () => {
       ['campaigns.ts', 'board'],
       ['campaigns.ts', 'counts'],
     ];
-    const privateColumn = /(?<![:\w])(text|text_hash|signature|owner_note|record|reppo_score|reppo_decision|reppo_confidence|check_note|submit_started_at|unclear_submits)(?![\w(])|\*/;
+    const privateColumn = /(?<![:\w])(text|text_hash|signature|owner_note|record|reppo_score|reppo_decision|reppo_confidence|check_note|submit_started_at|unclear_submits|review_tries|review_retry_at|review_request_id|review_note)(?![\w(])|\*/;
     for (const [file, name] of publicReads) {
       const source = sources[file];
       const start = source.indexOf(`export async function ${name}(`);

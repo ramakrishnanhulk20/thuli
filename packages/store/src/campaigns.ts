@@ -1100,7 +1100,11 @@ export async function getAsk(db: Db, campaignId: string, wallet: string): Promis
             a.facts, a.serv_request_id, a.decided_at, a.slot,
             ap.filed_at AS appeal_filed_at, ap.check_status AS appeal_check_status, ap.reppo_route AS appeal_reppo_route,
             ap.reppo_note AS appeal_reppo_note, ap.reppo_eval_id AS appeal_reppo_eval_id, ap.checked_at AS appeal_checked_at,
-            ap.outcome AS appeal_outcome, ap.new_action AS appeal_new_action, ap.settled_at AS appeal_settled_at
+            ap.outcome AS appeal_outcome, ap.new_action AS appeal_new_action, ap.settled_at AS appeal_settled_at,
+            ap.review_advice AS appeal_review_advice, ap.review_reason AS appeal_review_reason,
+            ap.review_kind AS appeal_review_kind, ap.review_second_action AS appeal_review_second_action,
+            ap.review_reason_backed AS appeal_review_reason_backed, ap.review_gap AS appeal_review_gap,
+            ap.reviewed_at AS appeal_reviewed_at
        FROM asks a LEFT JOIN appeals ap ON ap.campaign_id = a.campaign_id AND ap.wallet = a.wallet
       WHERE a.campaign_id = $1 AND a.wallet = $2`,
     [campaignId, canonical],
@@ -1135,7 +1139,11 @@ export async function board(db: Db, campaignId: string, limit: number, beforeDec
             a.facts, a.serv_request_id, a.decided_at, a.slot,
             ap.filed_at AS appeal_filed_at, ap.check_status AS appeal_check_status, ap.reppo_route AS appeal_reppo_route,
             ap.reppo_note AS appeal_reppo_note, ap.reppo_eval_id AS appeal_reppo_eval_id, ap.checked_at AS appeal_checked_at,
-            ap.outcome AS appeal_outcome, ap.new_action AS appeal_new_action, ap.settled_at AS appeal_settled_at
+            ap.outcome AS appeal_outcome, ap.new_action AS appeal_new_action, ap.settled_at AS appeal_settled_at,
+            ap.review_advice AS appeal_review_advice, ap.review_reason AS appeal_review_reason,
+            ap.review_kind AS appeal_review_kind, ap.review_second_action AS appeal_review_second_action,
+            ap.review_reason_backed AS appeal_review_reason_backed, ap.review_gap AS appeal_review_gap,
+            ap.reviewed_at AS appeal_reviewed_at
        FROM asks a LEFT JOIN appeals ap ON ap.campaign_id = a.campaign_id AND ap.wallet = a.wallet
       WHERE a.campaign_id = $1 AND a.status IN ('decided', 'failed') AND ($2::timestamptz IS NULL OR a.decided_at < $2::timestamptz)
         AND a.decided_at >= (SELECT min(decided_at) FROM newest)

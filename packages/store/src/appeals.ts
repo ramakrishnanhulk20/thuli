@@ -1,15 +1,20 @@
 import { createHash } from 'node:crypto';
 import {
+  APPEAL_ADVICE,
+  APPEAL_REVIEW_KINDS,
   appealTextHash,
   CAMPAIGN_ID,
   isOneLine,
   isPlainText,
   MAX_APPEAL_CHARS,
+  MAX_REASON_CHARS,
   OUTCOMES,
   parseAddress,
   ReppoVerdict,
   shareFor,
   type Address,
+  type AppealAdvice,
+  type AppealReviewKind,
   type Outcome,
 } from '@thuli/core';
 import { instant, shifted, StoreError, wholeNumber, type Db, type Queryable } from './db.ts';
@@ -46,6 +51,19 @@ export const APPEAL_LOOKUP_MAX_SECONDS = 86_400;
 export const APPEAL_LOOKUP_EXPIRED = 'the outside check did not finish in a day';
 /** The cause kept on a check ended while a submit to it may have been charged for with no evaluation id to show. */
 export const APPEAL_MAYBE_PAID = 'the outside check may already have been paid for';
+/**
+ * The calls to the appeal review graph one appeal may cause, the first and one more (C66). The table's own CHECK on
+ * review_tries holds the same number, so no caller can raise it.
+ */
+export const APPEAL_REVIEW_MAX_TRIES = 2;
+/** The cause kept on a review that cannot be made because the decision kept no record of the wallet's facts. */
+export const APPEAL_REVIEW_NO_RECORD = 'the decision kept no record to review';
+/** The cause kept on a review whose every allowed call ended with nothing Thuli could keep. */
+export const APPEAL_REVIEW_NO_ANSWER = 'the review gave no usable answer';
+/** The most reviews one call to takeAppealReview ends because their last allowed call never reported back. */
+const REVIEW_SWEEP_MAX = 100;
+/** The longest request id kept with a review, in characters, and its shape: the bound asks.serv_request_id has. */
+const REQUEST_ID = /^[A-Za-z0-9._:-]{1,128}$/;
 
 // The same ceilings asks and relays have (C41): a lease or a retry wait of at most a day, at most 100 attempts.
 const MAX_WAIT_SECONDS = 86_400;
@@ -96,6 +114,54 @@ export interface PublicAppeal {
   outcome: AppealOutcome;
   newAction: 'full' | 'partial' | null;
   settledAt: Date | null;
+  /** The appeal review's advice, or null while there is none. Advice only: no settlement reads it (C17). */
+  review: PublicAppealReview | null;
+}
+
+/**
+ * What the appeal review graph advised on the appealed decision, as anyone may see it. Both texts were checked as a
+ * screening reason is before they were written (C13, C33), and each is one line (C34).
+ */
+export interface PublicAppealReview {
+  advice: AppealAdvice;
+  reason: string;
+  kind: AppealReviewKind;
+  /** The outcome the review's second judge reached, or null when no judge ran or it could not tell. */
+  secondAction: Outcome | null;
+  /** Whether the reason the wallet was given says only what the record shows, or null when that was not looked at. */
+  reasonBacked: boolean | null;
+  gap: string | null;
+  reviewedAt: Date;
+}
+
+/** One review as the worker hands it over, after core's fromAppealReview has passed it. */
+export interface AppealReviewRecord {
+  advice: AppealAdvice;
+  reason: string;
+  kind: AppealReviewKind;
+  secondAction: Outcome | null;
+  reasonBacked: boolean | null;
+  gap: string | null;
+  /** SERV's id for the run that gave the review, or null when it sent none. Only ownerAppeals returns it. */
+  requestId: string | null;
+}
+
+/**
+ * The appeal takeAppealReview handed out for one call to the review graph, with the decision under appeal as the ask
+ * holds it and what the ask kept of the wallet's facts. Nothing of the appeal's own text, hash or signature is in it,
+ * so none of them can reach the graph through it (C59).
+ */
+export interface TakenReview {
+  campaignId: string;
+  wallet: Address;
+  /** Which call this is for the appeal, from 1 to APPEAL_REVIEW_MAX_TRIES. */
+  tries: number;
+  action: Outcome;
+  rule: string;
+  reason: string;
+  record: Record<string, unknown>;
+  /** The first funder as the ask's public facts kept it, or null when it kept none. */
+  funder: { address: string; hops: number } | null;
 }
 
 /**
@@ -191,6 +257,12 @@ export interface OwnerAppeal {
   newAction: 'full' | 'partial' | null;
   ownerNote: string | null;
   settledAt: Date | null;
+  /** How many calls to the review graph this appeal has caused, at most APPEAL_REVIEW_MAX_TRIES (C66). */
+  reviewTries: number;
+  review: PublicAppealReview | null;
+  reviewRequestId: string | null;
+  /** Why the review ended with no advice, in a few fixed words, or null. */
+  reviewNote: string | null;
 }
 
 /** The public appeal columns as every public read names them, so getAppeal and the ask views read one shape. */
@@ -204,6 +276,13 @@ export interface PublicAppealRow {
   appeal_outcome: string | null;
   appeal_new_action: string | null;
   appeal_settled_at: unknown;
+  appeal_review_advice: string | null;
+  appeal_review_reason: string | null;
+  appeal_review_kind: string | null;
+  appeal_review_second_action: string | null;
+  appeal_review_reason_backed: boolean | null;
+  appeal_review_gap: string | null;
+  appeal_reviewed_at: unknown;
 }
 
 interface OwnerRow {
@@ -232,6 +311,16 @@ interface OwnerRow {
   new_action: string | null;
   owner_note: string | null;
   settled_at: unknown;
+  review_tries: number;
+  review_advice: string | null;
+  review_reason: string | null;
+  review_kind: string | null;
+  review_second_action: string | null;
+  review_reason_backed: boolean | null;
+  review_gap: string | null;
+  review_request_id: string | null;
+  review_note: string | null;
+  reviewed_at: unknown;
 }
 
 function readTime(value: unknown): Date {
@@ -257,6 +346,29 @@ export function readPublicAppeal(row: PublicAppealRow): PublicAppeal | null {
     outcome: row.appeal_outcome as AppealOutcome,
     newAction: row.appeal_new_action as 'full' | 'partial' | null,
     settledAt: readTimeOrNull(row.appeal_settled_at),
+    review: readReview(row),
+  };
+}
+
+// reviewed_at is also set on a review that ended with no advice, so the advice column says whether there is one.
+function readReview(row: {
+  appeal_review_advice: string | null;
+  appeal_review_reason: string | null;
+  appeal_review_kind: string | null;
+  appeal_review_second_action: string | null;
+  appeal_review_reason_backed: boolean | null;
+  appeal_review_gap: string | null;
+  appeal_reviewed_at: unknown;
+}): PublicAppealReview | null {
+  if (row.appeal_review_advice === null || row.appeal_review_advice === undefined) return null;
+  return {
+    advice: row.appeal_review_advice as AppealAdvice,
+    reason: row.appeal_review_reason as string,
+    kind: row.appeal_review_kind as AppealReviewKind,
+    secondAction: row.appeal_review_second_action as Outcome | null,
+    reasonBacked: row.appeal_review_reason_backed,
+    gap: row.appeal_review_gap,
+    reviewedAt: readTime(row.appeal_reviewed_at),
   };
 }
 
@@ -848,6 +960,174 @@ export async function markAppealUnchecked(db: Db, key: AppealKey, now: Date, cau
   return rows.length === 1;
 }
 
+/** A waiting review as takeAppealReview reads it, with its ask's decision as it stands now. */
+interface ReviewRow {
+  campaign_id: string;
+  wallet: string;
+  appealed_action: string;
+  appealed_rule: string;
+  action: string | null;
+  rule: string | null;
+  has_record: boolean;
+}
+
+function funderOf(value: unknown): TakenReview['funder'] {
+  if (typeof value !== 'object' || value === null) return null;
+  const { address, hops } = value as { address?: unknown; hops?: unknown };
+  return typeof address === 'string' && typeof hops === 'number' && Number.isInteger(hops) && hops >= 0 ? { address, hops } : null;
+}
+
+/**
+ * Hands one open appeal out for one call to the appeal review graph, counting the call in the same statement that
+ * hands it out, so a worker stopped at any later point has still counted it and no appeal can cause more than
+ * APPEAL_REVIEW_MAX_TRIES calls (C66). A second call is handed out only once retryAfterSeconds have passed since the
+ * first, so two workers do not both call for one appeal while the first is still out.
+ *
+ * Open appeals with no review yet are read oldest first, one at a time and at most 1,000 a call, each row locked for
+ * this transaction and any another taker holds skipped. In that order, each one that can never be reviewed ends with no
+ * advice and a fixed cause, until one can be handed out: an appeal whose ask kept no record ends with
+ * APPEAL_REVIEW_NO_RECORD, and one whose ask no longer has the appealed action and rule with APPEAL_DECISION_CHANGED. A settled
+ * appeal is never handed out: the owner has decided, and advice would arrive too late to be read.
+ *
+ * Before that, at most 100 open appeals whose last allowed call was handed out, never reported back and has passed its
+ * wait are ended with APPEAL_REVIEW_NO_ANSWER, so a worker stopped mid-call leaves no review open for ever.
+ *
+ * Nothing here reads or changes the outside check, the ask or the settlement, and none of them waits for a review.
+ * @returns the review to make, or null when none is ready among the appeals this call looked at.
+ * @throws StoreError when retryAfterSeconds is not a whole number from 1 to 86,400 or now is not a valid Date.
+ */
+export async function takeAppealReview(db: Db, now: Date, retryAfterSeconds: number): Promise<TakenReview | null> {
+  wholeNumber(retryAfterSeconds, 'retryAfterSeconds', 1, MAX_WAIT_SECONDS);
+  const nowAt = instant(now);
+  const retryAt = shifted(now, retryAfterSeconds);
+  return db.transaction(async (tx) => {
+    await tx.query(
+      `UPDATE appeals SET review_note = $2, reviewed_at = $1::timestamptz, review_retry_at = NULL
+        WHERE (campaign_id, wallet) IN (
+          SELECT campaign_id, wallet FROM appeals
+           WHERE outcome = 'open' AND reviewed_at IS NULL AND review_tries >= $3 AND review_retry_at <= $1::timestamptz
+           ORDER BY filed_at, campaign_id, wallet
+           LIMIT $4
+           FOR UPDATE SKIP LOCKED)`,
+      [nowAt, APPEAL_REVIEW_NO_ANSWER, APPEAL_REVIEW_MAX_TRIES, REVIEW_SWEEP_MAX],
+    );
+    for (let looked = 0; looked < TAKE_LOOK_MAX; looked += 1) {
+      const [row] = await tx.query<ReviewRow>(
+        `SELECT ap.campaign_id, ap.wallet, ap.appealed_action, ap.appealed_rule, a.action, a.rule, a.record IS NOT NULL AS has_record
+           FROM appeals ap
+           JOIN asks a ON a.campaign_id = ap.campaign_id AND a.wallet = ap.wallet
+          WHERE ap.outcome = 'open' AND ap.reviewed_at IS NULL AND ap.review_tries < $2
+            AND (ap.review_retry_at IS NULL OR ap.review_retry_at <= $1::timestamptz)
+          ORDER BY ap.filed_at, ap.campaign_id, ap.wallet
+          LIMIT 1
+          FOR UPDATE OF ap SKIP LOCKED`,
+        [nowAt, APPEAL_REVIEW_MAX_TRIES],
+      );
+      if (row === undefined) return null;
+      // No record first: a failed ask has no decision at all, and the plainer cause for it is that nothing was kept.
+      const cause = row.has_record !== true ? APPEAL_REVIEW_NO_RECORD : !holdsAppealedDecision(row) ? APPEAL_DECISION_CHANGED : null;
+      if (cause !== null) {
+        await tx.query(
+          `UPDATE appeals SET review_note = $3, reviewed_at = $4::timestamptz, review_retry_at = NULL
+            WHERE campaign_id = $1 AND wallet = $2`,
+          [row.campaign_id, row.wallet, cause, nowAt],
+        );
+        continue;
+      }
+      const [taken] = await tx.query<{
+        campaign_id: string;
+        wallet: string;
+        review_tries: number;
+        action: string;
+        rule: string;
+        reason: string;
+        record: unknown;
+        funder: unknown;
+      }>(
+        `UPDATE appeals SET review_tries = appeals.review_tries + 1, review_retry_at = $3::timestamptz
+           FROM asks
+          WHERE appeals.campaign_id = $1 AND appeals.wallet = $2
+            AND asks.campaign_id = appeals.campaign_id AND asks.wallet = appeals.wallet
+         RETURNING appeals.campaign_id, appeals.wallet, appeals.review_tries, asks.action, asks.rule, asks.reason, asks.record,
+                   asks.facts -> 'funder' AS funder`,
+        [row.campaign_id, row.wallet, retryAt],
+      );
+      if (taken === undefined) throw new StoreError('an appeal was locked for its review and then not found');
+      return {
+        campaignId: taken.campaign_id,
+        wallet: taken.wallet as Address,
+        tries: taken.review_tries,
+        action: taken.action as Outcome,
+        rule: taken.rule,
+        reason: taken.reason,
+        record: taken.record as Record<string, unknown>,
+        funder: funderOf(taken.funder),
+      };
+    }
+    return null;
+  });
+}
+
+/**
+ * Keeps the appeal review's advice on an appeal whose review was handed out and has not ended. The two texts are model
+ * text and are checked again here like any other: one line of plain text of 1 to 280 characters (C13, C34). The first
+ * review written stands; a second write changes nothing. Advice only: nothing here touches the ask, the outside check
+ * or the settlement (C17). One statement.
+ * @returns true when the advice was written; false, changing nothing, when there is no such appeal, no call was counted
+ *   for it, or its review has already ended.
+ * @throws AddressError from @thuli/core when the wallet is not an address. StoreError when advice, kind or secondAction
+ *   is not one of core's words, reasonBacked is not true, false or null, reason or gap is not one line of plain text of
+ *   1 to 280 characters (gap may be null), requestId is neither null nor 1 to 128 letters, digits, dots, colons, dashes
+ *   or underscores, or now is not a valid Date, each before anything is written.
+ */
+export async function recordAppealReview(db: Db, key: AppealKey, review: AppealReviewRecord, now: Date): Promise<boolean> {
+  const nowAt = instant(now);
+  const { campaignId, wallet } = keyOf(key);
+  if (!(APPEAL_ADVICE as readonly string[]).includes(review.advice)) throw new StoreError('advice must be reverse, uphold or unclear');
+  if (!(APPEAL_REVIEW_KINDS as readonly string[]).includes(review.kind)) throw new StoreError('kind must be one of the four review kinds');
+  if (review.secondAction !== null && !(OUTCOMES as readonly string[]).includes(review.secondAction)) {
+    throw new StoreError('secondAction must be null or an outcome');
+  }
+  if (review.reasonBacked !== null && typeof review.reasonBacked !== 'boolean') throw new StoreError('reasonBacked must be true, false or null');
+  const reason = oneLineOrNull(review.reason, 'reason', MAX_REASON_CHARS);
+  if (reason === null) throw new StoreError('reason must be one line of plain text of 1 to 280 characters');
+  const gap = oneLineOrNull(review.gap, 'gap', MAX_REASON_CHARS);
+  if (review.requestId !== null && (typeof review.requestId !== 'string' || !REQUEST_ID.test(review.requestId))) {
+    throw new StoreError('requestId must be null or 1 to 128 letters, digits, dots, colons, dashes or underscores');
+  }
+  if (campaignId === null) return false;
+  const rows = await db.query(
+    `UPDATE appeals
+        SET review_advice = $3, review_reason = $4, review_kind = $5, review_second_action = $6, review_reason_backed = $7,
+            review_gap = $8, review_request_id = $9, reviewed_at = $10::timestamptz, review_retry_at = NULL
+      WHERE campaign_id = $1 AND wallet = $2 AND reviewed_at IS NULL AND review_tries >= 1
+     RETURNING wallet`,
+    [campaignId, wallet, review.advice, reason, review.kind, review.secondAction, review.reasonBacked, gap, review.requestId, nowAt],
+  );
+  return rows.length === 1;
+}
+
+/**
+ * Ends an appeal's review with no advice and a few fixed words saying why, kept for the owner's view only (C40). For a
+ * review that can never be made, or whose last allowed call gave nothing usable. One statement.
+ * @returns true when the review had not ended and now has; false, changing nothing, otherwise.
+ * @throws AddressError from @thuli/core when the wallet is not an address. StoreError when cause is not one line of
+ *   plain text of 1 to 120 characters, or now is not a valid Date, each before anything is written.
+ */
+export async function endAppealReview(db: Db, key: AppealKey, now: Date, cause: string): Promise<boolean> {
+  const nowAt = instant(now);
+  const { campaignId, wallet } = keyOf(key);
+  if (oneLineOrNull(cause, 'cause', MAX_CHECK_NOTE_CHARS) === null) throw new StoreError('cause must be one line of plain text of 1 to 120 characters');
+  if (campaignId === null) return false;
+  const rows = await db.query(
+    `UPDATE appeals SET review_note = $3, reviewed_at = $4::timestamptz, review_retry_at = NULL
+      WHERE campaign_id = $1 AND wallet = $2 AND reviewed_at IS NULL
+     RETURNING wallet`,
+    [campaignId, wallet, cause, nowAt],
+  );
+  return rows.length === 1;
+}
+
 /** What settleAppeal would do: refuse with a fixed cause, or settle leaving the ask in this slot. */
 type SettlePlan =
   | { refused: SettleRefusal }
@@ -1001,7 +1281,10 @@ export async function getAppeal(db: Db, campaignId: string, wallet: string): Pro
   const [row] = await db.query<PublicAppealRow>(
     `SELECT filed_at AS appeal_filed_at, check_status AS appeal_check_status, reppo_route AS appeal_reppo_route,
             reppo_note AS appeal_reppo_note, reppo_eval_id AS appeal_reppo_eval_id, checked_at AS appeal_checked_at,
-            outcome AS appeal_outcome, new_action AS appeal_new_action, settled_at AS appeal_settled_at
+            outcome AS appeal_outcome, new_action AS appeal_new_action, settled_at AS appeal_settled_at,
+            review_advice AS appeal_review_advice, review_reason AS appeal_review_reason, review_kind AS appeal_review_kind,
+            review_second_action AS appeal_review_second_action, review_reason_backed AS appeal_review_reason_backed,
+            review_gap AS appeal_review_gap, reviewed_at AS appeal_reviewed_at
        FROM appeals WHERE campaign_id = $1 AND wallet = $2`,
     [campaignId, canonical],
   );
@@ -1019,7 +1302,8 @@ export async function ownerAppeals(db: Db, campaignId: string): Promise<OwnerApp
     `SELECT campaign_id, wallet, text, text_hash, signed_at::text AS signed_at, appealed_action, appealed_rule, filed_at,
             check_status, attempts, reppo_eval_id, reppo_route, reppo_note, credits_charged, reppo_score, reppo_decision,
             reppo_confidence, submit_started_at, unclear_submits, check_note, checked_at, outcome, new_action, owner_note,
-            settled_at
+            settled_at, review_tries, review_advice, review_reason, review_kind, review_second_action,
+            review_reason_backed, review_gap, review_request_id, review_note, reviewed_at
        FROM appeals WHERE campaign_id = $1
       ORDER BY filed_at, wallet`,
     [campaignId],
@@ -1050,5 +1334,17 @@ export async function ownerAppeals(db: Db, campaignId: string): Promise<OwnerApp
     newAction: row.new_action as 'full' | 'partial' | null,
     ownerNote: row.owner_note,
     settledAt: readTimeOrNull(row.settled_at),
+    reviewTries: row.review_tries,
+    review: readReview({
+      appeal_review_advice: row.review_advice,
+      appeal_review_reason: row.review_reason,
+      appeal_review_kind: row.review_kind,
+      appeal_review_second_action: row.review_second_action,
+      appeal_review_reason_backed: row.review_reason_backed,
+      appeal_review_gap: row.review_gap,
+      appeal_reviewed_at: row.reviewed_at,
+    }),
+    reviewRequestId: row.review_request_id,
+    reviewNote: row.review_note,
   }));
 }
