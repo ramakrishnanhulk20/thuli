@@ -1,26 +1,40 @@
 import { z } from 'zod';
+import { computeCeiling } from './ceiling.ts';
+import type { Facts } from './facts.ts';
 import { GraphAnswer, GraphRecord, VERDICTS } from './graph.ts';
 import { MALFORMED_HASH_CAUSE, reasonHashes } from './hex.ts';
 import { leastGenerous, type Outcome } from './outcome.ts';
-import type { FixedRule } from './start.ts';
+import { fromScreenAnswer, screenRecordCheck, toScreenInput } from './screenGraph.ts';
+import type { Settings } from './settings.ts';
+import { computeStart, type FixedRule } from './start.ts';
 
 export class GraphVersionError extends Error {
   override name = 'GraphVersionError';
 }
 
+/** The wallet a graph is asked about, as Thuli's own code holds it: what a translation may build its input from. */
+export interface ScreenedWallet {
+  facts: Facts;
+  settings: Settings;
+}
+
 /**
- * One frozen SERV graph and the hand-written translation between our flat record and that graph's own shapes. SERV's
- * generator invents each graph's input schema, checks run input strictly against it and will not invent a missing
- * field, and a graph id never changes once generated, so each id gets exactly one translation (PLAN item 4, "Frozen
- * rulebook per campaign version").
+ * One SERV graph and the hand-written translation between our own shapes and that graph's. Each graph has its own
+ * input schema, checks run input strictly against it and will not invent a missing field, so each id gets exactly one
+ * translation. An id is not a seal: a graph can be saved over in the console and keep its id, so a translation never
+ * trusts a reply for coming from the right id. It checks the reply itself, and validateDecision checks it again.
  */
 export interface GraphVersion {
   graphId: string;
   name: string;
   /** The run input for this graph. Throws ZodError on a bad record and GraphVersionError on one the graph cannot carry. */
-  toInput(record: GraphRecord): unknown;
+  toInput(record: GraphRecord, wallet: ScreenedWallet): unknown;
   /** The graph's reply as our answer, or a fixed cause when it is unusable, so no model text ever reaches a cause. */
-  toAnswer(raw: unknown, record: GraphRecord): { ok: true; answer: GraphAnswer } | { ok: false; cause: string };
+  toAnswer(
+    raw: unknown,
+    record: GraphRecord,
+    wallet: ScreenedWallet,
+  ): { ok: true; answer: GraphAnswer } | { ok: false; cause: string };
 }
 
 const G1_OUTCOMES = ['full_reward', 'partial_reward', 'hold_for_review', 'exclude'] as const;
@@ -153,20 +167,43 @@ function g1Answer(raw: unknown, record: GraphRecord): ReturnType<GraphVersion['t
 }
 
 /**
- * Graph g1, frozen on SERV as gr_bc6116b0153f023d. Its input names every field its own way and has no field for a
- * traced funder; its answer is {verdict, recommended_outcome, reason}, with no rule and no hash list, so the rule
- * comes from the code's start and the cited hashes from the reason.
+ * Graph g1, on SERV as gr_bc6116b0153f023d. Its input names every field its own way and has no field for a traced
+ * funder; its answer is {verdict, recommended_outcome, reason}, with no rule and no hash list, so the rule comes from
+ * the code's start and the cited hashes from the reason.
  */
-export const GRAPH_G1: GraphVersion = Object.freeze({
+// Typed by what it is, not as a GraphVersion: g1 reads the flat record alone, so its two functions take no wallet.
+export const GRAPH_G1 = Object.freeze({
   graphId: 'gr_bc6116b0153f023d',
   name: 'g1',
   toInput: g1Input,
   toAnswer: g1Answer,
+}) satisfies GraphVersion;
+
+function screenAnswer(raw: unknown, _record: GraphRecord, wallet: ScreenedWallet): ReturnType<GraphVersion['toAnswer']> {
+  const start = computeStart(wallet.facts, wallet.settings);
+  const { ceiling } = computeCeiling(wallet.facts, wallet.settings);
+  const recordCheck = screenRecordCheck(toScreenInput(wallet.facts, wallet.settings));
+  const read = fromScreenAnswer(raw, { start, ceiling, recordCheck });
+  return read.ok ? { ok: true, answer: read.answer } : read;
+}
+
+/**
+ * The sharded screening graph "thuli-screen", on SERV as gr_cf3e9f55b5272828 (packages/rulebook/graphs/screen). Its
+ * input is the wallet's facts and the campaign's numbers with no start, because its first step is code that works
+ * the fixed checks out itself. Its answer carries that step's start, ceiling and a fingerprint of the record, and
+ * the translation refuses an answer where any of the three is not Thuli's own (C62). It has a field for a funding
+ * burst and for a traced funder, so it carries every record.
+ */
+export const GRAPH_SCREEN: GraphVersion = Object.freeze({
+  graphId: 'gr_cf3e9f55b5272828',
+  name: 'thuli-screen',
+  toInput: (_record: GraphRecord, wallet: ScreenedWallet) => toScreenInput(wallet.facts, wallet.settings),
+  toAnswer: screenAnswer,
 });
 
-const GRAPH_VERSIONS: readonly GraphVersion[] = Object.freeze([GRAPH_G1]);
+const GRAPH_VERSIONS: readonly GraphVersion[] = Object.freeze([GRAPH_G1, GRAPH_SCREEN]);
 
-/** The translation for a frozen graph id, or undefined when Thuli has none, so no graph is ever sent a guessed input. */
+/** The translation for a graph id, or undefined when Thuli has none, so no graph is ever sent a guessed input. */
 export function graphVersion(graphId: string): GraphVersion | undefined {
   return GRAPH_VERSIONS.find((version) => version.graphId === graphId);
 }

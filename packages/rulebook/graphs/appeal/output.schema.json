@@ -1,0 +1,28 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "advice",
+    "reason",
+    "kind",
+    "start_outcome",
+    "start_rule",
+    "code_allows",
+    "second_action",
+    "reason_backed",
+    "gap",
+    "refused"
+  ],
+  "properties": {
+    "advice": { "type": "string", "enum": ["reverse", "uphold", "unclear"] },
+    "reason": { "type": "string" },
+    "kind": { "type": "string", "enum": ["fixed_by_code", "judged", "held_on_doubt", "inconsistent"] },
+    "start_outcome": { "type": "string", "enum": ["full", "partial", "hold", "exclude"] },
+    "start_rule": { "type": "string", "enum": ["A1", "A2", "A3", "A4", "A5", "A6", "A7", "A8", "A9"] },
+    "code_allows": { "type": "string", "enum": ["full", "partial", "hold", "exclude"] },
+    "second_action": { "type": ["string", "null"] },
+    "reason_backed": { "type": ["boolean", "null"] },
+    "gap": { "type": ["string", "null"] },
+    "refused": { "type": ["string", "null"] }
+  }
+}

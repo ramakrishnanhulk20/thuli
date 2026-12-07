@@ -2,8 +2,13 @@
 // shows that), and the checks validateDecision runs on the rule, the reason and the cited hashes (decision.test.ts).
 import { describe, expect, it } from 'vitest';
 import { ZodError } from 'zod';
-import type { GraphRecord } from '../src/graph.ts';
-import { GRAPH_G1, graphVersion, GraphVersionError } from '../src/graphVersions.ts';
+import { computeCeiling } from '../src/ceiling.ts';
+import { toGraphRecord, type GraphRecord } from '../src/graph.ts';
+import { GRAPH_G1, GRAPH_SCREEN, graphVersion, GraphVersionError, type ScreenedWallet } from '../src/graphVersions.ts';
+import { SCREEN_MISMATCH_CAUSE, SCREEN_OTHER_RECORD_CAUSE, toScreenInput } from '../src/screenGraph.ts';
+import { DEFAULT_SETTINGS } from '../src/settings.ts';
+import { computeStart } from '../src/start.ts';
+import { facts, script } from './graphFixtures.ts';
 
 const FUNDING_TX = `0x${'a1'.repeat(32)}`;
 const SWEEP_TX = `0x${'b2'.repeat(32)}`;
@@ -252,11 +257,62 @@ describe('GRAPH_G1.toAnswer: the g1 reply is untrusted input (C13)', () => {
   });
 });
 
-describe('graphVersion: one frozen translation per graph id', () => {
-  it('finds g1 by its graph id and nothing else', () => {
+describe('graphVersion: one translation per graph id', () => {
+  it('finds each graph by its own id and nothing else', () => {
     expect(graphVersion('gr_bc6116b0153f023d')).toBe(GRAPH_G1);
+    expect(graphVersion('gr_cf3e9f55b5272828')).toBe(GRAPH_SCREEN);
     expect(Object.isFrozen(GRAPH_G1)).toBe(true);
+    expect(Object.isFrozen(GRAPH_SCREEN)).toBe(true);
     expect(graphVersion('gr_0000000000000000')).toBeUndefined();
     expect(graphVersion('g1')).toBeUndefined();
+  });
+});
+
+describe('thuli-screen: the wallet goes in whole, and the answer must agree with our own code', () => {
+  type Checks = Record<string, unknown>;
+  const scripts = Promise.all([
+    script<(input: unknown) => { result: Checks }>('screen', 'fixed-checks.mjs'),
+    script<(input: unknown) => unknown>('screen', 'final-checks.mjs'),
+  ]);
+  // What the graph's two code steps answer for a wallet that no model step touches.
+  const settledAnswer = async (wallet: ScreenedWallet): Promise<Record<string, unknown>> => {
+    const [fixedChecks, finalChecks] = await scripts;
+    const { result } = fixedChecks(toScreenInput(wallet.facts, wallet.settings));
+    return finalChecks({ checks: result, evidence_tx_hashes: wallet.facts.evidenceTxs }) as Record<string, unknown>;
+  };
+  const recordOf = (wallet: ScreenedWallet): GraphRecord =>
+    toGraphRecord(wallet.facts, computeStart(wallet.facts, wallet.settings));
+
+  it('sends the facts and the campaign numbers with no start, and carries the funding burst g1 cannot', () => {
+    const burst: ScreenedWallet = { facts: facts({ fundingBurst: { wallets: 40 } }), settings: DEFAULT_SETTINGS };
+    expect(GRAPH_SCREEN.toInput(recordOf(burst), burst)).toEqual(toScreenInput(burst.facts, burst.settings));
+    expect(JSON.stringify(GRAPH_SCREEN.toInput(recordOf(burst), burst))).not.toContain('start_');
+    expect(() => GRAPH_G1.toInput(recordOf(burst))).toThrow(GraphVersionError);
+  });
+
+  it('reads the code steps answer for a settled wallet as our answer', async () => {
+    const wallet: ScreenedWallet = { facts: facts({ walletAgeDays: 12, txCountAtSnapshot: 3 }), settings: DEFAULT_SETTINGS };
+    const answer = await settledAnswer(wallet);
+    const read = GRAPH_SCREEN.toAnswer(JSON.stringify(answer), recordOf(wallet), wallet);
+    expect(read).toMatchObject({ ok: true, answer: { action: 'partial', rule: 'A8', cited_tx_hashes: [] } });
+  });
+
+  it('refuses an answer whose start or ceiling is not what our own code gives for the wallet (C62)', async () => {
+    const wallet: ScreenedWallet = { facts: facts({ walletAgeDays: 12, txCountAtSnapshot: 3 }), settings: DEFAULT_SETTINGS };
+    const answer = await settledAnswer(wallet);
+    const { ceiling } = computeCeiling(wallet.facts, wallet.settings);
+    expect(ceiling).toBe('partial');
+    const generous = { ...answer, start_outcome: 'full', start_rule: 'A9', ceiling: 'full', action: 'full', rule: 'A9' };
+    expect(GRAPH_SCREEN.toAnswer(JSON.stringify(generous), recordOf(wallet), wallet)).toEqual({ ok: false, cause: SCREEN_MISMATCH_CAUSE });
+  });
+
+  it('refuses an answer that was worked out from another wallet or under other campaign numbers (C62)', async () => {
+    const wallet: ScreenedWallet = { facts: facts(), settings: DEFAULT_SETTINGS };
+    const other: ScreenedWallet = { facts: facts({ walletAgeDays: 401 }), settings: DEFAULT_SETTINGS };
+    const stricter: ScreenedWallet = { facts: wallet.facts, settings: { ...DEFAULT_SETTINGS, minTxCount: DEFAULT_SETTINGS.minTxCount + 1 } };
+    const answer = JSON.stringify(await settledAnswer(wallet));
+    expect(GRAPH_SCREEN.toAnswer(answer, recordOf(wallet), wallet)).toMatchObject({ ok: true });
+    expect(GRAPH_SCREEN.toAnswer(answer, recordOf(other), other)).toEqual({ ok: false, cause: SCREEN_OTHER_RECORD_CAUSE });
+    expect(GRAPH_SCREEN.toAnswer(answer, recordOf(stricter), stricter)).toEqual({ ok: false, cause: SCREEN_OTHER_RECORD_CAUSE });
   });
 });

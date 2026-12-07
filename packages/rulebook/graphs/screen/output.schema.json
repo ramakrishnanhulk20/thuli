@@ -1,0 +1,30 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "verdict",
+    "action",
+    "rule",
+    "reason",
+    "cited_tx_hashes",
+    "start_outcome",
+    "start_rule",
+    "ceiling",
+    "path",
+    "record_check",
+    "refused"
+  ],
+  "properties": {
+    "verdict": { "type": "string", "enum": ["ordinary_user", "likely_farm", "unclear"] },
+    "action": { "type": "string", "enum": ["full", "partial", "hold", "exclude"] },
+    "rule": { "type": "string", "enum": ["A1", "A2", "A3", "A4", "A5", "A6", "A7", "A8", "A9", "B1", "B2"] },
+    "reason": { "type": "string" },
+    "cited_tx_hashes": { "type": "array", "items": { "type": "string" } },
+    "start_outcome": { "type": "string", "enum": ["full", "partial", "hold", "exclude"] },
+    "start_rule": { "type": "string", "enum": ["A1", "A2", "A3", "A4", "A5", "A6", "A7", "A8", "A9"] },
+    "ceiling": { "type": "string", "enum": ["full", "partial", "hold", "exclude"] },
+    "path": { "type": "string", "enum": ["settled", "review_hold", "review_reward"] },
+    "record_check": { "type": "string" },
+    "refused": { "type": ["string", "null"] }
+  }
+}

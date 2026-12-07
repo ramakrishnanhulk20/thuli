@@ -1,0 +1,84 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["record", "settings"],
+  "properties": {
+    "record": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "wallet_age_days",
+        "tx_count",
+        "account_type",
+        "first_funder_kind",
+        "first_funder_claim_wallets",
+        "traced_funder_kind",
+        "traced_funder_claim_wallets",
+        "group_size",
+        "group_same_funder",
+        "group_swept_to_shared_collector",
+        "group_links_made_by_wallet",
+        "group_authored_evidence",
+        "shared_deposit_claimants",
+        "funding_burst_wallets",
+        "claim_paid_to_other_address",
+        "evidence_tx_hashes",
+        "unreadable_facts"
+      ],
+      "properties": {
+        "wallet_age_days": { "type": ["integer", "null"] },
+        "tx_count": { "type": ["integer", "null"] },
+        "account_type": { "type": "string", "enum": ["eoa", "contract", "delegated_eoa", "unknown"] },
+        "first_funder_kind": { "type": "string", "enum": ["exchange", "bridge", "contract", "wallet", "unknown", "none"] },
+        "first_funder_claim_wallets": { "type": ["integer", "null"] },
+        "traced_funder_kind": { "type": "string", "enum": ["exchange", "bridge", "contract", "wallet", "unknown", "none"] },
+        "traced_funder_claim_wallets": { "type": ["integer", "null"] },
+        "group_size": { "type": "integer" },
+        "group_same_funder": { "type": ["integer", "null"] },
+        "group_swept_to_shared_collector": { "type": "boolean" },
+        "group_links_made_by_wallet": { "type": "boolean" },
+        "group_authored_evidence": { "type": "boolean" },
+        "shared_deposit_claimants": { "type": "integer" },
+        "funding_burst_wallets": { "type": "integer" },
+        "claim_paid_to_other_address": { "type": ["boolean", "null"] },
+        "evidence_tx_hashes": { "type": "array", "items": { "type": "string" } },
+        "unreadable_facts": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "walletAgeDays",
+              "txCountAtSnapshot",
+              "accountType",
+              "firstFunder",
+              "group",
+              "sharedDepositAddress",
+              "claimPaidToOtherAddress",
+              "evidenceTxs"
+            ]
+          }
+        }
+      }
+    },
+    "settings": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "min_wallet_age_days",
+        "min_tx_count",
+        "group_min_size",
+        "funder_fanout_min",
+        "burst_min_wallets",
+        "allow_partial"
+      ],
+      "properties": {
+        "min_wallet_age_days": { "type": "integer" },
+        "min_tx_count": { "type": "integer" },
+        "group_min_size": { "type": "integer" },
+        "funder_fanout_min": { "type": "integer" },
+        "burst_min_wallets": { "type": "integer" },
+        "allow_partial": { "type": "boolean" }
+      }
+    }
+  }
+}

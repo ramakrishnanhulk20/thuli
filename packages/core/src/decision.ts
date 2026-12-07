@@ -53,7 +53,8 @@ export const FUNDER_KEPT_CAUSE = 'a shared funder alone cannot hold this wallet'
 /** Rulebook 1's cause on a hold or exclude the code replaced when an exchange funder was all there was. */
 export const EXCHANGE_KEPT_CAUSE = 'an exchange funder alone cannot hold this wallet';
 
-const NOT_FETCHED_CAUSE = 'the reason cited a transaction Thuli did not fetch for this wallet';
+/** The cause on a reason or a citation naming a transaction that is not in the wallet's fetched evidence. Shared with the graph routes. */
+export const NOT_FETCHED_CAUSE = 'the reason cited a transaction Thuli did not fetch for this wallet';
 
 // A real decision is well under 2 KB. Anything far larger is refused before JSON.parse ever sees it (C41).
 const MAX_RAW_TEXT_CHARS = 16_384;
