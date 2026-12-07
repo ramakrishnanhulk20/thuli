@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import summary from '@/public/replay/robo/summary.json';
+import runs from '@/public/replay/runs.json';
 import { heroFacts } from '@/lib/replay/derive';
 import { formatInt, formatUsd } from '@/lib/format';
 import { Drop } from '../Drop';
@@ -7,6 +8,7 @@ import { SiteNav } from '../site/SiteNav';
 import { Credits } from '../site/SiteFooter';
 import { CheckField } from './CheckField';
 import { HeroStage } from './HeroStage';
+import { SplitBar } from './SplitBar';
 import styles from './hero.module.css';
 
 export function Hero() {
@@ -28,6 +30,7 @@ export function Hero() {
         <Drop width={6} className={`${styles.metaMark} ${styles.metaMiddle}`} />
         <span className={styles.metaItem}>{formatInt(summary.wallets)} CLAIM WALLETS</span>
       </div>
+      <SplitBar settled={runs.after.settledByCode} wallets={runs.after.wallets} />
       <div className={styles.copy}>
         <div className={styles.counter}>
           <p className={styles.counterLabel}>

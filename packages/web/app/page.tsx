@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { Hero } from '@/components/hero/Hero';
 import { CaseFile } from '@/components/landing/CaseFile';
 import { FeedbackLoop } from '@/components/landing/FeedbackLoop';
+import { GraphSplit } from '@/components/landing/GraphSplit';
 import { Measured } from '@/components/landing/Measured';
 import { PaidApi } from '@/components/landing/PaidApi';
 import { VaultProof } from '@/components/landing/VaultProof';
@@ -21,6 +22,7 @@ export default function HomePage() {
     <>
       <main id="home">
         <Hero />
+        <GraphSplit />
         <CaseFile />
         <Measured />
         <FeedbackLoop />

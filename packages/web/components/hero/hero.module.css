@@ -703,3 +703,117 @@
     animation: none;
   }
 }
+
+/* Split line: how the list was screened, under the meta row */
+.split {
+  position: absolute;
+  top: 130px;
+  left: var(--pad);
+  z-index: 4;
+  display: grid;
+  grid-template-columns: auto 180px auto;
+  align-items: center;
+  column-gap: 14px;
+  padding: 6px 0;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.18em;
+  color: var(--color-ink-2);
+  white-space: nowrap;
+  animation: fade 500ms ease-out 250ms both;
+}
+
+.splitCaption {
+  transition: color 200ms var(--ease-out-expo);
+}
+
+.splitTrack {
+  display: flex;
+  gap: 3px;
+  height: 5px;
+}
+
+.splitCode,
+.splitModel {
+  flex-basis: 0;
+  border-radius: 1px;
+  transform-origin: left center;
+  animation: splitGrow 900ms var(--ease-out-expo) 450ms both;
+  transition: transform 220ms var(--ease-out-expo);
+}
+
+.splitCode {
+  background: var(--color-ink);
+}
+
+.splitModel {
+  background: var(--color-accent);
+  animation-delay: 650ms;
+}
+
+.splitLegend {
+  display: flex;
+  gap: 14px;
+}
+
+.splitLegendCode {
+  color: var(--color-ink);
+}
+
+.splitLegendModel {
+  color: var(--color-accent);
+}
+
+.split:hover .splitCaption,
+.split:focus-visible .splitCaption {
+  color: var(--color-ink);
+}
+
+.split:hover .splitCode,
+.split:hover .splitModel {
+  transform: scaleY(1.8);
+}
+
+@keyframes splitGrow {
+  from {
+    transform: scaleX(0);
+  }
+
+  to {
+    transform: scaleX(1);
+  }
+}
+
+@media (max-width: 1023px) {
+  .split {
+    top: 148px;
+    grid-template-columns: 140px auto;
+    row-gap: 6px;
+  }
+
+  .splitCaption {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 767px) {
+  .split {
+    top: 98px;
+    grid-template-columns: 96px auto;
+    column-gap: 10px;
+    font-size: 10px;
+  }
+
+  .splitLegend {
+    gap: 10px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .split,
+  .splitCode,
+  .splitModel {
+    animation: none;
+  }
+}

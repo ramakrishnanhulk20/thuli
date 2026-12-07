@@ -132,6 +132,23 @@ describe('runs.json', () => {
     expect(runs.before.date < runs.after.date).toBe(true);
     expect(runs.changed.onFarmKey).toBeLessThanOrEqual(runs.changed.wallets);
   });
+
+  it('counts, on each path, exactly the wallets the wallet files put on it', () => {
+    const paths = runs.after.paths as NonNullable<typeof runs.after.paths>;
+    expect(runs.before.paths).toBeNull();
+    expect(paths.settled).toBe(runs.after.settledByCode);
+    expect(paths.reviewHold + paths.reviewReward).toBe(runs.after.reviewedByModel);
+
+    const counted: Record<string, number> = {};
+    for (let index = 0; index < 256; index += 1) {
+      const name = index.toString(16).padStart(2, '0');
+      for (const detail of Object.values(readJson<WalletShard>('robo', 'wallets', `${name}.json`).wallets)) {
+        const key = String(detail.serv.path);
+        counted[key] = (counted[key] ?? 0) + 1;
+      }
+    }
+    expect(counted).toEqual({ settled: paths.settled, review_hold: paths.reviewHold, review_reward: paths.reviewReward });
+  });
 });
 
 describe('formatPercent and formatUsdCents', () => {
