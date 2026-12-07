@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import { z } from 'zod';
-import { graphVersion, parseAddress, type Address } from '@thuli/core';
+import { GRAPH_APPEAL_REVIEW, graphVersion, parseAddress, type Address } from '@thuli/core';
 import { BASE_PUBLIC_RPC_URL, BLOCKSCOUT_KEY } from '../env.ts';
 
 export class WorkerConfigError extends Error {
@@ -14,6 +14,8 @@ export interface WorkerConfig {
   servApiKey: string;
   servBaseUrl: string;
   servGraphId: string;
+  /** The appeal review graph; null when SERV_APPEAL_GRAPH_ID is not set, and the review step is then skipped. */
+  servAppealGraphId: string | null;
   /** Ethereum mainnet's RPC. Campaign asks are read on both chains only when it and baseRpcUrl serve old state and traces. */
   ethRpcUrl: string;
   /** Ethereum's Blockscout API, the explorer reader's source. */
@@ -89,10 +91,20 @@ const DEFAULTED: readonly { name: string; valid(value: string): boolean; needs: 
   },
 ];
 
+// Optional. Only the one appeal review graph Thuli knows is taken, as SERV_GRAPH_ID takes only a known screening
+// graph: any other graph answers in a shape fromAppealReview refuses, so each review would be paid for and lost,
+// and a mistyped id would show only as reviews with no advice.
+const APPEAL_GRAPH = {
+  name: 'SERV_APPEAL_GRAPH_ID',
+  valid: (value: string) => value === GRAPH_APPEAL_REVIEW.graphId,
+  needs: `${GRAPH_APPEAL_REVIEW.graphId}, the id of the appeal review graph "${GRAPH_APPEAL_REVIEW.name}", or unset to make no reviews`,
+};
+
 /**
  * Reads and checks every variable the worker needs before anything connects, so a missing one stops it at start rather
  * than at its first screening. Base URLs lose any trailing slash, as env.ts does. REPPO_API_KEY is optional: without it
- * the appeal step is skipped; with it, REPPO_BASE_URL must be an https URL. BASE_RPC_URL is optional, with Base's
+ * the appeal step is skipped; with it, REPPO_BASE_URL must be an https URL. SERV_APPEAL_GRAPH_ID is optional: without
+ * it no appeal gets a review. BASE_RPC_URL is optional, with Base's
  * public endpoint as its default, and BLOCKSCOUT_API_KEY is optional. Whether asks are read on both chains follows
  * from what the two configured RPC endpoints serve: screenChains probes them at start, and an endpoint that gives no
  * answer then stops the worker rather than choose the mode.
@@ -109,7 +121,7 @@ export function loadWorkerConfig(source: Record<string, string | undefined>): Wo
     if (value === '') problems.push(`${rule.name} is missing: it must be ${rule.needs}`);
     else if (!rule.valid(value)) problems.push(`${rule.name} is not valid: it must be ${rule.needs}`);
   }
-  for (const rule of DEFAULTED) {
+  for (const rule of [...DEFAULTED, APPEAL_GRAPH]) {
     const value = read(rule.name);
     if (value !== '' && !rule.valid(value)) problems.push(`${rule.name} is not valid: it must be ${rule.needs}`);
   }
@@ -127,6 +139,7 @@ export function loadWorkerConfig(source: Record<string, string | undefined>): Wo
     servApiKey: read('SERV_API_KEY'),
     servBaseUrl: url('SERV_BASE_URL'),
     servGraphId: read('SERV_GRAPH_ID'),
+    servAppealGraphId: read('SERV_APPEAL_GRAPH_ID') === '' ? null : read('SERV_APPEAL_GRAPH_ID'),
     ethRpcUrl: url('ETH_RPC_URL'),
     blockscoutApi: url('BLOCKSCOUT_ETH_API'),
     baseRpcUrl: urlOr('BASE_RPC_URL', BASE_PUBLIC_RPC_URL),

@@ -17,6 +17,7 @@ import {
 } from '@thuli/core';
 import {
   APPEAL_MAYBE_PAID,
+  APPEAL_REVIEW_MAX_TRIES,
   clearAppealSubmitting,
   countUnclearSubmit,
   getAsk,
@@ -516,6 +517,27 @@ export function quoted(text: string): string {
   return JSON.stringify(text).replace(STILL_RAW, escaped);
 }
 
+// The review is advice from Thuli's second SERV graph. Its two texts are model text, so they print quoted like any other.
+function reviewLines(appeal: OwnerAppeal): string[] {
+  const review = appeal.review;
+  if (review === null) {
+    if (appeal.reviewNote !== null) return [`  review: none, ${quoted(appeal.reviewNote)}`];
+    return appeal.reviewTries === 0 ? [] : [`  review: none yet, ${appeal.reviewTries} of ${APPEAL_REVIEW_MAX_TRIES} calls made`];
+  }
+  const said = [
+    `advice ${review.advice}`,
+    `decision ${review.kind}`,
+    ...(review.secondAction === null ? [] : [`second look ${review.secondAction}`]),
+    ...(review.reasonBacked === null ? [] : [review.reasonBacked ? 'reason backed by the record' : 'reason not backed by the record']),
+    ...(appeal.reviewRequestId === null ? [] : [`run ${appeal.reviewRequestId}`]),
+  ].join(', ');
+  return [
+    `  review (advice only): ${said}`,
+    `  review reason: ${quoted(review.reason)}`,
+    ...(review.gap === null ? [] : [`  review gap: ${quoted(review.gap)}`]),
+  ];
+}
+
 function appealLines(appeal: OwnerAppeal, ask: PublicAsk | null, place: number, total: number): string[] {
   const check = [
     appeal.checkStatus,
@@ -539,6 +561,7 @@ function appealLines(appeal: OwnerAppeal, ask: PublicAsk | null, place: number, 
       ? [`  warning: a submit may have been paid for, marked at ${appeal.submitStartedAt.toISOString()} with no evaluation id`]
       : []),
     `  note: ${appeal.reppoNote === null ? 'none' : quoted(appeal.reppoNote)}`,
+    ...reviewLines(appeal),
     `  outcome: ${outcome}`,
     ...(appeal.ownerNote === null ? [] : [`  owner note: ${quoted(appeal.ownerNote)}`]),
   ];
@@ -546,7 +569,7 @@ function appealLines(appeal: OwnerAppeal, ask: PublicAsk | null, place: number, 
 
 /**
  * appeal:list for one campaign: one block per appeal with its wallet, the ask's action and rule, the appeal's text, the
- * outside check and the outcome. The only place an appeal's text is shown, and it goes only to the operator's terminal.
+ * outside check, the review when one was made, and the outcome. The only place an appeal's text is shown, and it goes only to the operator's terminal.
  */
 export async function appealListLines(db: Db, campaignId: string): Promise<{ ok: boolean; lines: string[] }> {
   const appeals = await ownerAppeals(db, campaignId);

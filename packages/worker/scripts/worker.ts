@@ -9,7 +9,8 @@
 // and BASE_SEPOLIA_RPC_URL from .env, and the factory from packages/contracts/deployments/base-sepolia.json. It serves
 // every open campaign in the store, so starting a campaign needs no change here. The database must be migrated first
 // (npm run db:migrate). REPPO_API_KEY and REPPO_BASE_URL are optional: with them, each appeal gets Reppo's outside
-// check; without them, appeals wait in the queue. When ETH_RPC_URL and BASE_RPC_URL (default: Base's public endpoint)
+// check; without them, appeals wait in the queue. SERV_APPEAL_GRAPH_ID is optional: with it, each open appeal also
+// gets a review from Thuli's second SERV graph, as advice for the campaign's owner. When ETH_RPC_URL and BASE_RPC_URL (default: Base's public endpoint)
 // both serve old state and traces, which a probe checks at start, each ask is screened on Ethereum or Base history,
 // whichever is older, read over those RPCs; otherwise on Ethereum only, as one line at start says. BLOCKSCOUT_API_KEY is
 // optional, sent only when BLOCKSCOUT_ETH_API is Blockscout's keyed host.
@@ -25,7 +26,7 @@ import { loadWorkerConfig, readFactoryRecord, scrubber, secretsOf, WorkerConfigE
 import { runLoop } from '../src/campaign/loop.ts';
 import { campaignVault, emptyChainMemory, safeCause } from '../src/campaign/vault.ts';
 import { accountStateAtFinalizedBlock } from '../src/screen/single.ts';
-import { decideViaGraph, decideViaV2 } from '../src/serv/client.ts';
+import { decideViaGraph, decideViaV2, reviewViaGraph } from '../src/serv/client.ts';
 import { connectBaseSepolia } from '../src/vault/chain.ts';
 
 const REPO_ROOT = fileURLToPath(new URL('../../../', import.meta.url));
@@ -47,6 +48,7 @@ async function main(): Promise<number> {
   const agent = wallet(config.workerKey);
   const db = connectPostgres(config.databaseUrl);
   const serv = { baseUrl: config.servBaseUrl, apiKey: config.servApiKey };
+  const reviewGraph = config.servAppealGraphId;
 
   const stop = new AbortController();
   const onSignal = (name: string) => {
@@ -75,7 +77,7 @@ async function main(): Promise<number> {
         usedOnBase: usedOnBase({ rpcUrl: config.baseRpcUrl }),
         ...(chains === undefined ? {} : { chains }),
         serv: {
-          viaGraph: (record) => decideViaGraph(record, { ...serv, graphId: config.servGraphId }),
+          viaGraph: (record, wallet) => decideViaGraph(record, wallet, { ...serv, graphId: config.servGraphId }),
           viaV2: (record) => decideViaV2(record, rulebook, serv),
           sleep: (ms) => wait(ms),
         },
@@ -85,6 +87,7 @@ async function main(): Promise<number> {
         log,
         memory: emptyChainMemory(),
         ...(config.reppo === null ? {} : { appeals: { reppo: reppoForAppeals(config.reppo), spend: { credits: 0 } } }),
+        ...(reviewGraph === null ? {} : { reviews: { review: (input) => reviewViaGraph(input, { ...serv, graphId: reviewGraph }) } }),
       },
       { once: values.once, signal: stop.signal },
     );

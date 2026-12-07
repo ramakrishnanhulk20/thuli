@@ -2,7 +2,7 @@
 // is loadWorkerConfig, tested below; the loop it runs is campaignWorker.test.ts, and the rehearsal runs it on a fork.
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { GRAPH_G1, parseAddress } from '@thuli/core';
+import { GRAPH_APPEAL_REVIEW, GRAPH_G1, GRAPH_SCREEN, parseAddress } from '@thuli/core';
 import { loadWorkerConfig, readFactoryRecord, scrubber, secretsOf, WorkerConfigError } from '../src/campaign/config.ts';
 import { BASE_PUBLIC_RPC_URL, EnvError, loadEnv } from '../src/env.ts';
 
@@ -83,6 +83,7 @@ describe('loadWorkerConfig without campaign settings', () => {
         'ethRpcUrl',
         'reppo',
         'servApiKey',
+        'servAppealGraphId',
         'servBaseUrl',
         'servGraphId',
         'workerKey',
@@ -182,6 +183,30 @@ describe('loadWorkerConfig and the outside check', () => {
   it('blanks the Reppo key from every log line', () => {
     const clean = scrubber(secretsOf(loadWorkerConfig({ ...GOOD, REPPO_API_KEY: REPPO_KEY, REPPO_BASE_URL: REPPO_URL })));
     expect(clean(`appeal failed: Bearer ${REPPO_KEY}`)).toBe('appeal failed: Bearer [hidden]');
+  });
+});
+
+describe('loadWorkerConfig and the appeal review graph', () => {
+  const REVIEW_GRAPH = GRAPH_APPEAL_REVIEW.graphId;
+
+  it('reads the graph id when set, and leaves the review step off without it', () => {
+    expect(loadWorkerConfig(GOOD).servAppealGraphId).toBeNull();
+    expect(loadWorkerConfig({ ...GOOD, SERV_APPEAL_GRAPH_ID: '  ' }).servAppealGraphId).toBeNull();
+    expect(loadWorkerConfig({ ...GOOD, SERV_APPEAL_GRAPH_ID: ` ${REVIEW_GRAPH} ` }).servAppealGraphId).toBe(REVIEW_GRAPH);
+  });
+
+  it('refuses every id but the appeal review graph Thuli knows: another shape, a screening graph, and a well-formed stranger', () => {
+    for (const bad of ['graph-one', 'gr_short', 'gr_0123456789abcdef; rm', 'gr_0123456789abcdef', `${REVIEW_GRAPH}0`, GRAPH_G1.graphId, GRAPH_SCREEN.graphId]) {
+      let message = '';
+      try {
+        loadWorkerConfig({ ...GOOD, SERV_APPEAL_GRAPH_ID: bad });
+      } catch (error) {
+        expect(error).toBeInstanceOf(WorkerConfigError);
+        message = (error as Error).message;
+      }
+      expect(message).toContain('SERV_APPEAL_GRAPH_ID is not valid');
+      expect(message).not.toContain(bad);
+    }
   });
 });
 

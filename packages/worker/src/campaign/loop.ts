@@ -3,6 +3,7 @@ import { openCampaigns, type Campaign } from '@thuli/store';
 import { appealNext, NO_REPPO_KEY, type AppealOutcome, type AppealReppo, type AppealSpend } from './appeals.ts';
 import { publishCheck, reconcileCheck, type PublishOutcome, type ReconcileOutcome } from './publish.ts';
 import { activateCheck, relayNext, type ActivateOutcome, type RelayOutcome } from './relay.ts';
+import { NO_REVIEW_GRAPH, reviewNext, type ReviewDeps, type ReviewOutcome } from './review.ts';
 import { screenNextAsk, type ScreenDeps, type ScreenOutcome } from './screen.ts';
 import { campaignMemory, NO_VAULT_BLOCK, safeCause, waitNoted, type ChainDeps } from './vault.ts';
 
@@ -12,7 +13,8 @@ export const LOOP_INTERVAL_MS = 5_000;
 /**
  * The longest the loop waits for one step (C41). Each is above the limits inside the step: a screening stops itself at
  * 120 seconds, a post and a claim each wait at most 180 seconds for a receipt, every RPC call times out at 30, and an
- * appeal's look-up waits at most APPEAL_REPPO_WAIT_MS, 150 seconds, inside its 300 second lease.
+ * appeal's look-up waits at most APPEAL_REPPO_WAIT_MS, 150 seconds, inside its 300 second lease. An appeal's review is
+ * one call that stops itself at 120 seconds, and its second call waits 600, far past this limit.
  */
 export const STEP_TIMEOUTS_MS = Object.freeze({
   screen: 180_000,
@@ -22,6 +24,7 @@ export const STEP_TIMEOUTS_MS = Object.freeze({
   publish: 300_000,
   relay: 300_000,
   appeal: 240_000,
+  review: 180_000,
 });
 
 export { NO_VAULT_BLOCK };
@@ -35,6 +38,8 @@ export interface WorkerDeps extends ScreenDeps, ChainDeps {
   timeouts?: Partial<Record<StepName, number>>;
   /** Reppo for the appeal step and the credits it has spent. Left out, as with no REPPO_API_KEY, the step is skipped. */
   appeals?: { reppo: AppealReppo; spend: AppealSpend };
+  /** The call to the appeal review graph. Left out, as with no SERV_APPEAL_GRAPH_ID, the review step is skipped. */
+  reviews?: Pick<ReviewDeps, 'review'>;
 }
 
 /** What the chain steps did for one open campaign. Steps after a failed or skipped reconcile are not-run. */
@@ -51,6 +56,7 @@ export interface RunReport {
   campaigns: CampaignReport[] | StepFailure;
   relay: RelayOutcome | StepFailure;
   appeal: AppealOutcome | StepFailure;
+  review: ReviewOutcome | StepFailure;
 }
 
 const NOT_RUN: StepFailure = { kind: 'not-run' };
@@ -142,10 +148,21 @@ async function appealStep(deps: WorkerDeps): Promise<AppealOutcome | StepFailure
   return bounded(deps, 'appeal', 'appeal', (signal) => appealNext({ ...deps, ...appeals }, signal));
 }
 
+// Without a review graph the step is skipped and said once. Nothing waits for a review, so nothing else changes.
+async function reviewStep(deps: WorkerDeps): Promise<ReviewOutcome | StepFailure> {
+  const reviews = deps.reviews;
+  if (reviews === undefined) {
+    if (waitNoted(deps.memory.waiting, 'review', NO_REVIEW_GRAPH)) deps.log(`review: waiting, ${NO_REVIEW_GRAPH}`);
+    return { kind: 'skipped', reason: NO_REVIEW_GRAPH };
+  }
+  return bounded(deps, 'review', 'review', (signal) => reviewNext({ ...deps, ...reviews }, signal));
+}
+
 /**
  * One run of the campaign worker: at most one screening; then, for every campaign openCampaigns returns, at most 100 in
  * id order, a reconcile, an activate check and a publish check; then at most one relay; then at most one appeal's
- * outside check, skipped when no Reppo key is set. Every step is held to its
+ * outside check, skipped when no Reppo key is set; then at most one appeal's review by Thuli's second SERV graph,
+ * skipped when no review graph is named. Every step is held to its
  * STEP_TIMEOUTS_MS, so a run is bounded per campaign and by the store's cap on open campaigns (C41), and one campaign's
  * failure is reported for it and never stops the next. Reconcile comes first, so a list a stopped worker posted but never
  * recorded is recorded before anything is built on it; activating comes before publishing, so a list whose delay just
@@ -160,7 +177,7 @@ async function appealStep(deps: WorkerDeps): Promise<AppealOutcome | StepFailure
  * reads, SERV calls and gas the other had already spent.
  */
 export async function runOnce(deps: WorkerDeps, signal?: AbortSignal): Promise<RunReport> {
-  const report: RunReport = { screen: NOT_RUN, campaigns: NOT_RUN, relay: NOT_RUN, appeal: NOT_RUN };
+  const report: RunReport = { screen: NOT_RUN, campaigns: NOT_RUN, relay: NOT_RUN, appeal: NOT_RUN, review: NOT_RUN };
   report.screen = await bounded(deps, 'screen', 'screen', (signal) => screenNextAsk(deps, signal));
   if (stopped(signal)) return report;
   const open = await bounded(deps, 'campaigns', 'campaigns', () => openCampaigns(deps.db, deps.now()));
@@ -178,6 +195,8 @@ export async function runOnce(deps: WorkerDeps, signal?: AbortSignal): Promise<R
   report.relay = await bounded(deps, 'relay', 'relay', (signal) => relayNext(deps, signal));
   if (stopped(signal)) return report;
   report.appeal = await appealStep(deps);
+  if (stopped(signal)) return report;
+  report.review = await reviewStep(deps);
   return report;
 }
 
