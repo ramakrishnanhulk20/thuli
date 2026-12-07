@@ -11,7 +11,7 @@ Thuli screens one Ethereum wallet, free for people and paid for programs, under 
 
 The body is exactly one key, `wallet`, at most 64 characters, in at most 1 KB. The address may be lowercase, uppercase, or mixed case with a correct checksum; a wrong checksum is refused as a likely typo.
 
-Answers are cached by canonical address, chain and rulebook version, so every spelling of a wallet shares one model run. An accepted answer is kept 24 hours. A hold from a failed or refused screening is kept 5 minutes.
+Answers are cached by canonical address, chain and rulebook version, so every spelling of a wallet shares one screening run. An accepted answer is kept 24 hours. A hold from a failed or refused screening is kept 5 minutes.
 
 While one request screens a wallet, another for it gets `202` with `{"pending": true}`. Ask again later; a screening can take up to 120 seconds. If the server copy that was screening stops part way, that wallet keeps answering `202` for up to 330 seconds, until its place frees itself.
 

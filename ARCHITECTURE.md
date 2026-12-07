@@ -29,20 +29,20 @@ flowchart TB
   FAC["x402 facilitator"]
   DB[("Postgres at Neon: payment claims, leases, rate events, day counts, check cache, campaigns, asks, list versions, claim relays, appeals")]
 
-  subgraph Worker["Worker: one process on Railway, and operator scripts"]
-    LOOP["Campaign loop: screen an ask, publish the list, post the root, relay claims, check an appeal"]
+  subgraph Worker["Worker: one process on a host, and operator scripts"]
+    LOOP["Campaign loop: screen an ask, publish the list, post the root, relay claims, check an appeal, review an appeal"]
     SCRIPTS["Replay, scoring, export and operator scripts"]
   end
 
   subgraph Screening["Screening code"]
     FACTS["Facts from public chain reads"]
     LIMITS["Start and ceiling set in code"]
-    ASK["Ask SERV with the rules graph or the rulebook"]
+    ASK["Ask SERV with the sharded screening graph, or the rulebook if it fails"]
     CHECKS["Output checks in code"]
   end
 
   ETH["Ethereum and Base RPC, Blockscout"]
-  SERV["SERV Reasoning"]
+  SERV["SERV Reasoning: the screening graph and the appeal review graph"]
   REPPO["Reppo evaluation API"]
 
   subgraph Base["Base Sepolia"]
@@ -74,6 +74,7 @@ flowchart TB
   LOOP -->|"VaultCreated log"| FACTORY
   LOOP -->|"postRoot, claim"| VAULT
   LOOP -->|"sends each appealed decision"| REPPO
+  LOOP -->|"asks for a second look at each appealed decision"| SERV
   FACTORY -->|"creates"| VAULT
   VAULT -->|"pays"| WAL
   SCRIPTS -->|"replays a claim list"| FACTS
@@ -124,7 +125,7 @@ sequenceDiagram
   K->>ETH: Read the wallet's facts on the chain it was active on first, at that chain's latest finalized block, and its first funder's code and sent count
   K->>DB: Read the first funders of the campaign's other asks
   K->>K: Link asks that share a funder, set start and ceiling in code
-  K->>SV: Facts, start and ceiling, through the rules graph or the rulebook
+  K->>SV: Facts, start and ceiling, through the sharded screening graph, or the rulebook if the graph fails
   SV-->>K: Action, rule, reason, cited transactions
   K->>K: Output checks, never above the ceiling
   K->>DB: Store the decision, an approved wallet takes the next free slot
@@ -148,6 +149,10 @@ sequenceDiagram
   K->>R: Send Thuli's decision with identifiers removed, never the appellant's text
   R-->>K: Route ship, review or block, and a note
   K->>DB: Store the route and note, the ask is unchanged
+  K->>SV: The stored record, the campaign's numbers and the appealed decision, through the appeal review graph
+  SV-->>K: Advice to reverse, uphold or unclear, with a reason
+  K->>K: Work out the start and the ceiling again, refuse an answer that differs
+  K->>DB: Store the second look beside the appeal, the ask is unchanged
   O->>DB: Settle it: reversed to an approval, which takes the next free slot, or upheld
 ```
 
@@ -172,7 +177,7 @@ flowchart TB
   end
 
   subgraph worker["packages/worker"]
-    CAMPW["campaign: loop, screen, facts, publish, relay, vault, appeals"]
+    CAMPW["campaign: loop, screen, facts, publish, relay, vault, appeals, review"]
     SINGLE["screen/single"]
     REPLAY["replay: decide, runner, scoring, export"]
     REPPO["reppo: client, feedback"]
@@ -189,7 +194,7 @@ flowchart TB
 
   subgraph core["packages/core"]
     SIGN["ask, appeal"]
-    DEC["start, ceiling, decision, graph"]
+    DEC["start, ceiling, decision, graph, graphVersions, appealGraph"]
     FACTS["facts, factsEngine, settings"]
     LEAF["leaf"]
     MONEY["money"]
@@ -217,6 +222,8 @@ flowchart TB
   CAMPW --> VAULTW
   CAMPW --> REPPO
   CAMPW --> SCAMP
+  CAMPW --> SERVC
+  CAMPW --> DEC
   SINGLE --> READ
   SINGLE --> REPLAY
   REPLAY --> SERVC
@@ -748,6 +755,14 @@ Environment, names only, read by `liveScreen` through the worker's settings chec
 `SERV_GRAPH_ID` (must name a graph Thuli has a translation for), `ETH_RPC_URL`, `BLOCKSCOUT_ETH_API`. The three URLs
 must be https. It also reads the rulebook text from `packages/rulebook/thuli-rulebook.md`.
 
+Thuli has a translation for two screening graphs, both in `packages/core/src/graphVersions.ts`: `thuli-screen`
+(`gr_cf3e9f55b5272828`), the sharded graph of six steps that the hosted site and the published replay use, and the
+first graph, g1 (`gr_bc6116b0153f023d`). On the sharded graph the first step is code that settles every wallet no
+judgement could move, and a model is called only for a wallet whose links leave something to judge. For every answer
+Thuli works out the start and the ceiling again itself and refuses an answer that differs (C62 to C64 in
+`docs/security/threat-model.md`). The split and what it changed across two full runs are on the docs page
+`/docs/graph-sharding`.
+
 The result, `SingleScreen`:
 
 | Field | Type |
@@ -776,7 +791,8 @@ A wallet whose ask ended in a hold, an exclusion, a partial approval or a failed
 campaign. The appeal is one line of text, signed with the wallet's own key. The text is read by no model and shown on no
 public page: only the operator who settles appeals sees it. Thuli sends its own decision, with everything that could
 identify the wallet taken out, to an outside check (Reppo), which answers with a route (ship, review or block) and a
-short note. That answer is advice. Only the project owner's call changes an outcome, and only toward an approval. Owner
+short note. Thuli also takes a second look of its own, on a second SERV graph, which answers reverse, uphold or
+unclear. Both answers are advice. Only the project owner's call changes an outcome, and only toward an approval. Owner
 sign-in is not built, so today an operator's command makes that call. The route that files an appeal is in 4.9.
 
 Who can appeal. `addAppeal` in `packages/store/src/appeals.ts` takes the appeal only for an ask that exists and is decided
@@ -863,8 +879,37 @@ reason, when no `REPPO_API_KEY` is set; appeals then wait in the queue.
   the operator's list only.
 - The public view of an appeal has exactly these fields: `filedAt`, `checkStatus` (`queued`, `checking`, `checked` or
   `unchecked`), `reppoRoute`, `reppoNote`, `reppoEvalId`, `checkedAt`, `outcome` (`open`, `reversed` or `upheld`),
-  `newAction` and `settledAt`. There is no field for the text, its hash, the signature, the owner's note, the score, the
+  `newAction`, `settledAt` and `review` (the second look below, null until one is kept). There is no field for the text, its hash, the signature, the owner's note, the score, the
   decision word, the confidence or the check's cause.
+
+The second look. The worker also asks a second SERV graph, `thuli-appeal-review` (`gr_60b9736bad91274e`, `GRAPH_APPEAL_REVIEW` in
+`packages/core/src/appealGraph.ts`), for a second look at the appealed decision. The review step (`reviewNext` in
+`packages/worker/src/campaign/review.ts`) runs once a run, after the appeal step, and is skipped, with one logged reason,
+when no `SERV_APPEAL_GRAPH_ID` is set. It takes the oldest appeal that is open or was upheld and has no review yet
+(`takeAppealReview`), and makes one call.
+
+- What is sent. `toAppealReviewInput` builds the input from the ask's stored record, the campaign's numbers and the
+  appealed decision. The step is never handed the appellant's text, its hash, the signature or the wallet's address, so
+  no step of the graph can read them (C65).
+- Five steps. `recheck` is code: it works out the start and the ceiling again and sorts the decision into one of four
+  kinds (`fixed_by_code`, `judged`, `held_on_doubt`, `inconsistent`). `second_judge` runs only for `judged` and
+  judges the wallet fresh without being shown the decision. `reason_check` asks whether the reason the wallet was
+  shown says only what its record shows, and `name_gap` names what is missing when it does not. `final_advice` is
+  code and writes `reverse`, `uphold` or `unclear`. The graph's own record is `packages/rulebook/graphs/appeal/graph.md`.
+- What Thuli refuses. `fromAppealReview` works out the start and the ceiling for the wallet itself and refuses an
+  answer whose start or ceiling differs, a reversal its own ceiling leaves no room for, and any sentence that fails the
+  text checks. A refused answer is not kept (C65).
+- Bounded. At most 2 calls an appeal (`APPEAL_REVIEW_MAX_TRIES`), 600 seconds apart (`REVIEW_RETRY_SECONDS`), inside the
+  appeal ceilings above. A review that fails blocks neither the outside check nor the settlement (C66).
+- Upheld and reversed. An appeal the owner upheld before its review ran is still handed out, because the decision still
+  stands and the public record should carry both checks. A reversed appeal never is. The campaign page says so when a
+  second look was made after the owner settled.
+- What is stored and shown. `appeal.review` holds `advice`, `reason`, `kind`, `secondAction`, `reasonBacked`,
+  `gap` and `reviewedAt`. The settlement does not read it. On the campaign page the wallet sees it under the outside
+  check, and an opened board row shows both checks side by side with one line saying whether they agree.
+- Seen live. On 7 December 2026 the step put five real decisions through the live graph: the demo board's appealed ask
+  and four ROBO replay wallets. Three were upheld, one came back `reverse` and one `unclear`. The appeals were test
+  appeals on a database that was thrown away afterwards.
 
 Bound to the decision. An appeal is about the action and rule it was filed against. If the ask no longer has them, the
 check ends unchecked with the cause "the decision changed after the appeal", unless the change is the owner's own
@@ -944,7 +989,7 @@ searching the code.
   paid route screens inside the request, and the replays run as scripts.
 - Paid data through Kite Passport, and the Nansen and Allium lookups behind it. No code calls Kite, Nansen or Allium.
 - Dolphin summaries. There is no Dolphin client.
-- Worker hosting as code. The worker runs as one process on Railway, set up by hand in the host's own settings (start
+- Worker hosting as code. The worker runs as one process on a host, set up by hand in the host's own settings (start
   command, restart policy, variables). The repository holds no container file and no host configuration.
 - A campaign on Base mainnet. The factory is deployed there and one proof vault paid 1 real USDC (4.1). That is one
   vault, one list and one wallet; the campaign is on Base Sepolia. The paid route has settled two real payments on
@@ -1169,9 +1214,10 @@ Campaigns are created with `createCampaign`, which refuses different terms for a
 
 The campaign worker does the work no web request does. It screens each ask, posts the list of approved wallets to the
 campaign's vault, submits each wallet's claim from its own key once the vault's delay is over, so the wallet is paid
-without paying gas, and sends each appealed decision to the outside check. It is a script, `npm run worker`
-(`packages/worker/scripts/worker.ts`), and its code is in `packages/worker/src/campaign/`. It runs as one process on a
-host, Railway, against Base Sepolia with test money. The host starts it with `node --import tsx
+without paying gas, sends each appealed decision to the outside check, and asks Thuli's second SERV graph for a second
+look at it. It is a script, `npm run worker`
+(`packages/worker/scripts/worker.ts`), and its code is in `packages/worker/src/campaign/`. It is built to run as one
+process on a host, against Base Sepolia with test money. The host starts it with `node --import tsx
 packages/worker/scripts/worker.ts`, node itself and not npm, so the host's stop signal reaches the worker and it finishes
 the step under way; the restart policy is always, and one copy is the design. It shares Postgres, hosted at Neon, with
 the routes in 4.9: the routes put asks and appeals in, and the worker takes them out. The site answers anonymous
@@ -1197,6 +1243,7 @@ way on every run is logged once, again only when its cause changes, and a line s
 | 3c. Publish, for each campaign | Posts the slot holders' list to the vault when that list is not on chain yet. | 300 seconds |
 | 4. Relay one claim | Takes the oldest ready relay and submits that wallet's claim. | 300 seconds |
 | 5. Check one appeal | Takes the oldest ready appeal and sends Thuli's decision to the outside check (4.6). Skipped, with one logged reason, when no `REPPO_API_KEY` is set. | 240 seconds |
+| 6. Review one appeal | Takes the oldest appeal that is open or was upheld and has no review, and asks the appeal review graph for a second look at the decision (4.6). At most 2 calls an appeal, 600 seconds apart. Skipped, with one logged reason, when no `SERV_APPEAL_GRAPH_ID` is set. | 180 seconds |
 
 - Reconcile runs first, so a list that was posted but never recorded is recorded before anything is built on it.
   Activate runs before publish, so a list whose delay has just ended is marked active before the next list is posted
@@ -1433,6 +1480,7 @@ or invalid one stops it at start with exit code 2, naming each on its own line a
 | `BASE_SEPOLIA_RPC_URL` | An https URL, or `http://127.0.0.1:PORT` for a local fork |
 | `REPPO_API_KEY` (optional) | The key for the outside check of appeals. Left out, the appeal step is skipped and appeals wait in the queue |
 | `REPPO_BASE_URL` (needed when the key is set) | An https URL |
+| `SERV_APPEAL_GRAPH_ID` (optional) | `gr_60b9736bad91274e`, the id of the appeal review graph `thuli-appeal-review`. Left out, the review step is skipped and appeals get no second look |
 
 It also reads two committed files: the factory record `packages/contracts/deployments/base-sepolia.json` (it must be a
 Base Sepolia record, chain 84532) and the rulebook `packages/rulebook/thuli-rulebook.md` (it must not be empty). A

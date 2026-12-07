@@ -3,7 +3,7 @@ title: Graph sharding
 description: How the screening graph splits one decision between code and small model steps, and what the split changed across two full runs of the same lists.
 ---
 
-Thuli's screening graph on SERV Reasoning is named `thuli-screen`. The graph is sharded: the decision is cut into six steps, and each step gets only the work it is suited to. Code settles every wallet that code can settle. A model is called only for a wallet that has links, and then only for one narrow question. This page shows the split, and what it changed on two full runs of the same lists.
+Thuli's screening graph on SERV Reasoning is named `thuli-screen`. The graph is sharded: the decision is cut into six steps, and each step gets only the work it is suited to. Code settles every wallet that code can settle. A model is called only for a wallet whose links leave something to judge, and then only for one narrow question. This page shows the split, and what it changed on two full runs of the same lists.
 
 ## The six steps
 
@@ -31,7 +31,7 @@ flowchart TD
 | `write_reason` | GPT-6-Luna | Writes the one or two sentences a person reads |
 | `final_checks` | Code, no model | Checks the finished answer and refuses one that breaks a rule |
 
-A wallet with no link of its own takes the settled path. No model is called for it at all: the first step sets the outcome and writes the reason from the wallet's own numbers, and the last step returns it. The graph's full record, with the words each model step is given, is in the repository at `packages/rulebook/graphs/screen/graph.md`.
+A wallet whose outcome no judgement could change takes the settled path. That is a wallet with no link of its own, an excluded wallet, a wallet with a fact that could not be read, and a wallet funded in a burst, whose partial reward no review may change. No model is called for it at all: the first step sets the outcome and writes the reason from the wallet's own numbers, and the last step returns it. The graph's full record, with the words each model step is given, is in the repository at `packages/rulebook/graphs/screen/graph.md`.
 
 The graph is not trusted for being ours. For every answer, Thuli's own code works out the start and the ceiling again, compares them and a fingerprint of the wallet's record with what the graph returned, and then runs the same output checks as on any model answer. An answer that fails is refused and the wallet is held. See rules C62 to C66 in [The threat model](/docs/threat-model).
 
@@ -77,10 +77,32 @@ The writer step may list the transactions its reason rests on. On the full run i
 
 The removed-wallet sample went from 15 holds to none. These are wallets Hop removed from its airdrop, and Thuli's fixed checks start each of them at a reward. In the first run, 14 of the 15 holds were doubt holds after a refused answer and 1 was a hold the model made. Some of those 15 holds may have been right, so read this row as holds given up, not as an error fixed. Thuli's code-only result on every wallet Hop removed is on [The Hop control group](/docs/hop-control).
 
+## The live check
+
+The free wallet check and the paid route on this site have run on this graph since 7 December 2026. A wallet checked alone has no claim list around it, so it has no link for a model to judge. The code step settles it: no model is called and the reason is written by code. The model steps run when a wallet is screened as part of a list, as in the replay.
+
+## The second graph
+
+Screening is not the only judgement Thuli makes. When a wallet appeals a decision, a second SERV graph named `thuli-appeal-review` takes a second look at it for the campaign's owner. It is split the same way: code first, and a model only where there is something to judge.
+
+| Step | Runs on | What it does |
+| --- | --- | --- |
+| `recheck` | Code | Works out the start and the ceiling again with the same fixed checks as the screening graph, and sorts the decision into one of four kinds |
+| `second_judge` | GPT-5.4 Mini | Judges the wallet fresh from its facts, without being shown the decision. Runs only when a model's judgement set the outcome |
+| `reason_check` | Jev | Answers one question: does the reason the wallet was shown say only what its record shows |
+| `name_gap` | GPT-6-Luna | Names in one sentence what the reason says that the record does not. Runs only when the check finds a gap |
+| `final_advice` | Code | Writes the answer: `reverse`, `uphold` or `unclear` |
+
+A decision that a fixed check set, with a reason that code wrote, goes from the first step straight to the last. No model is called.
+
+On 7 December 2026 the worker's review step put five real decisions through the live graph: the demo board's appealed ask and four ROBO replay wallets. Two were answered by code alone and used no tokens. One was a fixed-check decision with a model-worded reason: 8,056 tokens in and 71 out, upheld. Two were judged, at 12,204 and 12,180 tokens in. One of those came back `reverse`: a hold on a wallet in a group of 3 whose deposit address is shared by 2 claimants, where the second judge gave a full reward. The other came back `unclear`. The five appeals were test appeals on a database that was thrown away afterwards. No wallet's owner wrote them and nothing on the public board changed.
+
+The code step holds the same fixed checks as the screening graph's code step. One script copies them across, and a test fails while the two texts differ. How an appeal reaches this graph, what is sent and what Thuli refuses is on [Campaigns](/docs/campaigns#the-second-look).
+
 ## What these runs do not cover
 
-- As of 7 December 2026, the free wallet check and the paid route on this site still call the first graph. The sharded graph has screened the replay and the two Hop samples, which is what this page measures.
 - Each run happened once. On the wallets a model reads, a second run of the same graph could answer differently. The repeatability figures on [/versions](/versions) were measured on the first run's route and have not been redone on the sharded graph.
+- The second graph was asked about five real decisions, once each, and none of the five appeals was written by a wallet's owner. Five answers show the routes work on real records. They do not show how often the second judge is right.
 - The farm list and Hop's lists are other people's analyses. A wallet Hop kept is not proved to be a real person, and the farm list may miss farmers.
 - The cost is SERV credit read from the console balance before and after, in whole cents. It leaves out server costs and Reppo's evaluation credits.
 - The model reviews changed one outcome in 37,323 wallets. These lists therefore say little about how well the review steps judge a wallet with strong evidence on both sides. A separate test of 15 real wallets picked for mixed evidence sent 10 of them to the weighing step, and all 15 answers passed Thuli's checks, which shows the path runs, not that its judgement is right.

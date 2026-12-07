@@ -42,7 +42,7 @@ Thuli turns each wallet into one of four outcomes: paid in full, cut to a partia
 
 1. Plain code reads public chain data for the wallet at a fixed point in time (Ethereum for the replay, the free check and the paid check; Ethereum or Base mainnet for a campaign ask) and works out facts: its age, how many transactions it has sent, whether it is a contract, who first funded it, and whether other claim wallets share that funder or sweep into the same collector address.
 2. Nine fixed checks in code (A1 to A9) set a start and a ceiling. The ceiling is the most generous outcome the facts allow, and it is set before any model runs.
-3. SERV Reasoning, OpenServ's model service, reads the facts and a written rulebook ([`thuli-rulebook.md`](packages/rulebook/thuli-rulebook.md)) and returns an outcome, a reason of at most 280 characters and the transactions it cites. It can lower a wallet to a hold. It can never go above the ceiling.
+3. A graph on SERV Reasoning, OpenServ's reasoning service, applies a written rulebook ([`thuli-rulebook.md`](packages/rulebook/thuli-rulebook.md)) in six steps. Its first step is code and settles every wallet whose outcome no judgement could change, with no model called. For the rest, a held wallet the code would allow more for or a rewarded wallet that made links itself, a small model step judges whether the links look like one operator or like ordinary shared services, and a writer step words the reason in at most 280 characters. A model step can lower a wallet to a hold. Nothing can go above the ceiling. The steps are in [Graph sharding](#graph-sharding-two-full-runs-of-the-same-lists).
 4. Code checks the answer as if a stranger wrote it: a fixed shape, plain text only, and every cited transaction must be one Thuli itself fetched for that wallet. A failed check becomes a hold with the cause in words. Doubt means hold.
 
 Approved wallets go on a claim list. The list becomes one short fingerprint, a Merkle root, posted to the project's own vault on Base (today Base Sepolia, with test USDC). The root waits out a delay the project chose, from 1 hour to 30 days, during which the project can cancel it. Then each approved wallet is paid, and Thuli's worker can submit the claim so the wallet pays no gas.
@@ -78,7 +78,7 @@ A 95% interval is the range the true rate probably falls in.
 
 ### Graph sharding: two full runs of the same lists
 
-The screening graph on SERV Reasoning, `thuli-screen`, cuts the decision into six steps. Two are code and call no model: the first works out the fixed checks and settles every wallet that has no link of its own, and the last checks the finished answer. Between them, two small model steps each answer one narrow question about a linked wallet, a larger model weighs only a wallet with evidence on both sides, and a writer step words the reason. The graph's record, with the words each model step is given, is [`graph.md`](packages/rulebook/graphs/screen/graph.md).
+The screening graph on SERV Reasoning, `thuli-screen`, cuts the decision into six steps. Two are code and call no model: the first works out the fixed checks and settles every wallet whose outcome no judgement could change, and the last checks the finished answer. Between them, two small model steps each answer one narrow question about a linked wallet, a larger model weighs only a wallet with evidence on both sides, and a writer step words the reason. The graph's record, with the words each model step is given, is [`graph.md`](packages/rulebook/graphs/screen/graph.md).
 
 Both runs screened the same 35,323 ROBO wallets from the same stored chain facts, and the same two Hop samples. Both columns are scored under rulebook version 2 by `npm run runs:score`, with no model called for the scoring. In the first run every wallet went to a model.
 
@@ -101,7 +101,9 @@ What this does not show:
 - Each run happened once, and the repeatability row above was measured on the first run's route.
 - The removed-wallet row is a cost. Of the first run's 15 holds there, 14 were holds after a refused answer and 1 was the model's own, and some of them may have been right.
 - On these lists the model steps changed one outcome in 37,323 wallets, so the runs say little about how well the review judges a wallet with strong evidence on both sides.
-- As of 7 December 2026 the free check and the paid route on the live site still call the first graph. The sharded graph has screened the replay and the two Hop samples.
+- The free check and the paid route on the live site have run on this graph since 7 December 2026. A wallet checked alone has no claim list around it, so it has no link for a model to judge: the code step settles it, no model is called and the reason is written by code. The model steps run when a wallet is screened as part of a list, as in the replay.
+
+Thuli runs a second graph, `thuli-appeal-review`, for appeals. It is split the same way: code works out the start and the ceiling again and sorts the decision, a second judge runs only when a model's judgement set the outcome, and a small step checks that the reason the wallet was shown says only what its record shows. On 7 December 2026 the worker's review step put five real decisions through the live graph: the demo board's appealed ask and four ROBO replay wallets. Two were answered by code alone and used no tokens. One was a fixed-check decision with a model-worded reason: 8,056 tokens in and 71 out, upheld. Two were judged, at 12,204 and 12,180 tokens in. One of those came back `reverse`: a hold on a wallet in a group of 3 whose deposit address is shared by 2 claimants, where the second judge gave a full reward. The other came back `unclear`. The five appeals were test appeals on a database that was thrown away afterwards. No wallet's owner wrote them and nothing on the public board changed.
 
 The docs page [Graph sharding](https://thuli-drop.vercel.app/docs/graph-sharding) has the step table and the full comparison.
 
@@ -119,7 +121,7 @@ For a project that is about to pay rewards:
 - A vault only approved wallets can claim from. Each campaign gets its own vault from the factory. The project funds it. A wallet is paid its approved total minus what it already received, never above the per-wallet cap fixed at creation, and the total paid never passes the deposit.
 - A cancel window. Every new list waits the delay the project set. In that time the project can cancel the list, replace Thuli's key (which also drops a waiting list) or pause the vault. The project withdraws what is left only after the end.
 - A door that keeps out empty wallets and floods. A wallet that has sent no transaction and has a zero balance on Ethereum, and the same on Base mainnet, is turned away before anything is stored, so it takes no slot and costs no model call. A campaign also stops taking asks when its slots are gone, when 200 asks wait undecided, or when it reaches a lifetime cap of the larger of 1,000 asks and 100 for each slot. The worker runs at most 2,000 model screenings a day across all campaigns.
-- Appeals the owner settles. The outside check on an appeal is advice, and only the owner's settle changes an outcome. Owner sign-in is not built, so today an operator's command does it: `npm run appeal:list` shows a campaign's appeals, `npm run appeal:settle` settles one as reversed or upheld, and `npm run appeal:export` writes the checked appeals to a private file as input for the next rulebook change. A reversal turns the ask into an approval and gives it the next free slot, if one is left.
+- Appeals the owner settles. An appeal gets two checks: an outside one by Reppo, and a second look by Thuli's own appeal review graph on SERV, which is sent the wallet's record and the decision and never the appellant's words. Both are advice, and only the owner's settle changes an outcome. Owner sign-in is not built, so today an operator's command does it: `npm run appeal:list` shows a campaign's appeals, `npm run appeal:settle` settles one as reversed or upheld, and `npm run appeal:export` writes the checked appeals to a private file as input for the next rulebook change. A reversal turns the ask into an approval and gives it the next free slot, if one is left.
 
 For a wallet:
 
@@ -169,20 +171,20 @@ flowchart TB
   FAC["x402 facilitator"]
   DB[("Postgres at Neon: payment claims, leases, rate events, day counts, check cache, campaigns, asks, list versions, claim relays, appeals")]
 
-  subgraph Worker["Worker: one process on Railway, and operator scripts"]
-    LOOP["Campaign loop: screen an ask, publish the list, post the root, relay claims, check an appeal"]
+  subgraph Worker["Worker: one process on a host, and operator scripts"]
+    LOOP["Campaign loop: screen an ask, publish the list, post the root, relay claims, check an appeal, review an appeal"]
     SCRIPTS["Replay, scoring, export and operator scripts"]
   end
 
   subgraph Screening["Screening code"]
     FACTS["Facts from public chain reads"]
     LIMITS["Start and ceiling set in code"]
-    ASK["Ask SERV with the rules graph or the rulebook"]
+    ASK["Ask SERV with the sharded screening graph, or the rulebook if it fails"]
     CHECKS["Output checks in code"]
   end
 
   ETH["Ethereum and Base RPC, Blockscout"]
-  SERV["SERV Reasoning"]
+  SERV["SERV Reasoning: the screening graph and the appeal review graph"]
   REPPO["Reppo evaluation API"]
 
   subgraph Base["Base Sepolia"]
@@ -214,6 +216,7 @@ flowchart TB
   LOOP -->|"VaultCreated log"| FACTORY
   LOOP -->|"postRoot, claim"| VAULT
   LOOP -->|"sends each appealed decision"| REPPO
+  LOOP -->|"asks for a second look at each appealed decision"| SERV
   FACTORY -->|"creates"| VAULT
   VAULT -->|"pays"| WAL
   SCRIPTS -->|"replays a claim list"| FACTS
@@ -261,7 +264,7 @@ sequenceDiagram
   K->>ETH: Read the wallet's facts on the chain it was active on first, at that chain's latest finalized block, and its first funder's code and sent count
   K->>DB: Read the first funders of the campaign's other asks
   K->>K: Link asks that share a funder, set start and ceiling in code
-  K->>SV: Facts, start and ceiling, through the rules graph or the rulebook
+  K->>SV: Facts, start and ceiling, through the sharded screening graph, or the rulebook if the graph fails
   SV-->>K: Action, rule, reason, cited transactions
   K->>K: Output checks, never above the ceiling
   K->>DB: Store the decision, an approved wallet takes the next free slot
@@ -285,6 +288,10 @@ sequenceDiagram
   K->>R: Send Thuli's decision with identifiers removed, never the appellant's text
   R-->>K: Route ship, review or block, and a note
   K->>DB: Store the route and note, the ask is unchanged
+  K->>SV: The stored record, the campaign's numbers and the appealed decision, through the appeal review graph
+  SV-->>K: Advice to reverse, uphold or unclear, with a reason
+  K->>K: Work out the start and the ceiling again, refuse an answer that differs
+  K->>DB: Store the second look beside the appeal, the ask is unchanged
   O->>DB: Settle it: reversed to an approval, which takes the next free slot, or upheld
 ```
 
@@ -306,7 +313,7 @@ flowchart TB
   end
 
   subgraph worker["packages/worker"]
-    CAMPW["campaign: loop, screen, facts, publish, relay, vault, appeals"]
+    CAMPW["campaign: loop, screen, facts, publish, relay, vault, appeals, review"]
     SINGLE["screen/single"]
     REPLAY["replay: decide, runner, scoring, export"]
     REPPO["reppo: client, feedback"]
@@ -323,7 +330,7 @@ flowchart TB
 
   subgraph core["packages/core"]
     SIGN["ask, appeal"]
-    DEC["start, ceiling, decision, graph"]
+    DEC["start, ceiling, decision, graph, graphVersions, appealGraph"]
     FACTS["facts, factsEngine, settings"]
     LEAF["leaf"]
     MONEY["money"]
@@ -351,6 +358,8 @@ flowchart TB
   CAMPW --> VAULTW
   CAMPW --> REPPO
   CAMPW --> SCAMP
+  CAMPW --> SERVC
+  CAMPW --> DEC
   SINGLE --> READ
   SINGLE --> REPLAY
   REPLAY --> SERVC
@@ -378,7 +387,7 @@ flowchart TB
 The fastest way is the live site, [thuli-drop.vercel.app](https://thuli-drop.vercel.app), with nothing to install:
 
 1. Click "Watch the replay". Open a family, then a wallet, and read its reason.
-2. Click "Check a wallet" and paste any Ethereum address. It is free. A wallet nobody has checked before takes one model call.
+2. Click "Check a wallet" and paste any Ethereum address. It is free. A wallet nobody has checked before takes one run of the screening graph on SERV.
 3. Click "Campaign", connect a wallet and click "Sign and ask". It costs nothing and moves no money of yours. Your decision arrives on the board.
 4. Click "Versions" to see both rulebook versions scored the same way, and "Break it" to run ten attacks yourself.
 
@@ -473,7 +482,7 @@ Environment files. Each is a file you create, and none is committed. Only names 
 
 | Create this file | Copy it from | Used by | Names that matter |
 | --- | --- | --- | --- |
-| `.env` | `.env.example` | the replay, scoring, repeatability, vault proof, campaign, appeal and worker scripts, and `db:migrate` | `SERV_API_KEY`, `SERV_BASE_URL`, `SERV_GRAPH_ID`, `ETH_RPC_URL`, `BLOCKSCOUT_ETH_API` for screening. `BASE_SEPOLIA_RPC_URL` for vault commands (the public endpoint is used when it is empty). `DATABASE_URL` for the database. `WORKER_PRIVATE_KEY` and `PAYER_PRIVATE_KEY` for sending Base Sepolia transactions, test keys only. `EXPLORER_API_KEY` (an Etherscan API key) for `vault:deploy` and `vault:verify`. `REPPO_API_KEY` for Reppo feedback runs, and for the worker's appeal checks (without it, appeals wait in the queue). For the Base mainnet flags, `BASE_RPC_URL` and the owner key `PAYER_PRIVATE_KEY`, plus `WORKER_PRIVATE_KEY` for the proof's agent steps |
+| `.env` | `.env.example` | the replay, scoring, repeatability, vault proof, campaign, appeal and worker scripts, and `db:migrate` | `SERV_API_KEY`, `SERV_BASE_URL`, `SERV_GRAPH_ID`, `ETH_RPC_URL`, `BLOCKSCOUT_ETH_API` for screening. `BASE_SEPOLIA_RPC_URL` for vault commands (the public endpoint is used when it is empty). `DATABASE_URL` for the database. `WORKER_PRIVATE_KEY` and `PAYER_PRIVATE_KEY` for sending Base Sepolia transactions, test keys only. `EXPLORER_API_KEY` (an Etherscan API key) for `vault:deploy` and `vault:verify`. `REPPO_API_KEY` for Reppo feedback runs, and for the worker's appeal checks (without it, appeals wait in the queue). `SERV_APPEAL_GRAPH_ID` for the worker's second look at an appeal (without it, appeals get none). For the Base mainnet flags, `BASE_RPC_URL` and the owner key `PAYER_PRIVATE_KEY`, plus `WORKER_PRIVATE_KEY` for the proof's agent steps |
 | `.env.api` | `.env.api.example` | `npm run api:dev`, the standalone paid and free API | `X402_NETWORK`, `PAYTO_ADDRESS_TESTNET` (an address, never a key), `SERV_API_KEY`, `SERV_BASE_URL`, `SERV_GRAPH_ID`, `ETH_RPC_URL`, `BLOCKSCOUT_ETH_API`, `DATABASE_URL`, `TRUSTED_CLIENT_HEADER`, `PORT`. On Base mainnet only: `CDP_API_KEY_ID`, `CDP_API_KEY_SECRET`, `PUBLIC_ORIGIN`, `BASE_RPC_URL`. It refuses to start if any name ending in `PRIVATE_KEY` is set |
 | `packages/web/.env.local` | `.env.web.example` | `npm run web:dev`, and the site's `/api/check`, `/api/x402` and `/api/campaigns` routes | the same payment, SERV and Ethereum names, plus `DEMO_CAMPAIGN_ID` (the campaign the `/campaign` page shows) and `NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID`. Never a name ending in `PRIVATE_KEY` |
 | `.env.payer` | none, create it | `npm run prove:paid`, `npm run vault:create` | `PAYER_PRIVATE_KEY`, a test wallet key |
@@ -506,7 +515,7 @@ Commands, all from the root `package.json`:
 | `npm run campaign:screen -- --wallets <address>` | Screens up to 6 wallets the way a campaign ask is screened, in a throwaway campaign in memory: prints the chain each was read on, the decision, the reason and the facts. Stores nothing, signs nothing, sends nothing. One model screening per wallet. Needs the SERV values and the two RPC endpoints. |
 | `npm run history:compare -- --wallets <file or list>` | Read-only check of the RPC history reader against the explorer's whole history on Ethereum: the facts each gives for every wallet, side by side, and every difference. Exits 1 on any difference or unread wallet. |
 | `npm run campaign:requeue` | Puts one failed ask back in the queue after an outage, so the worker screens it again from the start. Without `--write` it only says what it would do. Any ask that has not failed is refused, and so is an ask that has an appeal. |
-| `npm run worker` | Runs the campaign worker: screens asks, posts lists to the vault, submits claims, and sends appeals to the outside check when `REPPO_API_KEY` is set. `-- --once` runs one pass and exits. Runs as one process, on Base Sepolia. |
+| `npm run worker` | Runs the campaign worker: screens asks, posts lists to the vault, submits claims, sends appeals to the outside check when `REPPO_API_KEY` is set, and asks the appeal review graph for a second look at each appealed decision when `SERV_APPEAL_GRAPH_ID` is set. `-- --once` runs one pass and exits. Runs as one process, on Base Sepolia. |
 | `npm run rehearse:campaign` | Runs the worker end to end on a local fork of Base Sepolia, with failure cases. Needs `anvil` and live SERV. |
 | `npm run appeal:list` | Prints one campaign's appeals for the operator, with each appeal's text, the outside check and the outcome. The only place an appeal's text is shown. Changes nothing. |
 | `npm run appeal:settle` | Settles one appeal as `reversed` or `upheld`, the way an owner would. Without `--write` it prints the store's answer and writes nothing. A reversal makes the ask an approval and gives it the next free slot. |

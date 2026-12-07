@@ -27,20 +27,20 @@ flowchart TB
   FAC["x402 facilitator"]
   DB[("Postgres at Neon: payment claims, leases, rate events, day counts, check cache, campaigns, asks, list versions, claim relays, appeals")]
 
-  subgraph Worker["Worker: one process on Railway, and operator scripts"]
-    LOOP["Campaign loop: screen an ask, publish the list, post the root, relay claims, check an appeal"]
+  subgraph Worker["Worker: one process on a host, and operator scripts"]
+    LOOP["Campaign loop: screen an ask, publish the list, post the root, relay claims, check an appeal, review an appeal"]
     SCRIPTS["Replay, scoring, export and operator scripts"]
   end
 
   subgraph Screening["Screening code"]
     FACTS["Facts from public chain reads"]
     LIMITS["Start and ceiling set in code"]
-    ASK["Ask SERV with the rules graph or the rulebook"]
+    ASK["Ask SERV with the sharded screening graph, or the rulebook if it fails"]
     CHECKS["Output checks in code"]
   end
 
   ETH["Ethereum and Base RPC, Blockscout"]
-  SERV["SERV Reasoning"]
+  SERV["SERV Reasoning: the screening graph and the appeal review graph"]
   REPPO["Reppo evaluation API"]
 
   subgraph Base["Base Sepolia"]
@@ -72,6 +72,7 @@ flowchart TB
   LOOP -->|"VaultCreated log"| FACTORY
   LOOP -->|"postRoot, claim"| VAULT
   LOOP -->|"sends each appealed decision"| REPPO
+  LOOP -->|"asks for a second look at each appealed decision"| SERV
   FACTORY -->|"creates"| VAULT
   VAULT -->|"pays"| WAL
   SCRIPTS -->|"replays a claim list"| FACTS
@@ -93,11 +94,11 @@ flowchart TB
   class P1,P2,P3,P4,P6 planned
 ```
 
-The free check and the paid route run the same screening inside the request. A paid request answers within 240 seconds, and a paid result is stored so the same payment header fetches it again. The paid route is described in [Check a wallet and the paid API](/docs/paid-api). The vault factory is also deployed on Base mainnet, and its runtime code is identical to the Base Sepolia factory. Its source is verified on Basescan, and on 12 November 2026 it made one proof vault that paid 1 real USDC to a listed wallet and returned the rest to its owner (see [Contracts and addresses](/docs/contracts)). The public campaign and every other address stay on Base Sepolia with test money.
+The free check and the paid route run the same screening inside the request. Screening asks the sharded graph first, which settles most wallets in code and calls a model only where there is something to judge; how it is split is on [Graph sharding](/docs/graph-sharding). A paid request answers within 240 seconds, and a paid result is stored so the same payment header fetches it again. The paid route is described in [Check a wallet and the paid API](/docs/paid-api). The vault factory is also deployed on Base mainnet, and its runtime code is identical to the Base Sepolia factory. Its source is verified on Basescan, and on 12 November 2026 it made one proof vault that paid 1 real USDC to a listed wallet and returned the rest to its owner (see [Contracts and addresses](/docs/contracts)). The public campaign and every other address stay on Base Sepolia with test money.
 
 ## One wallet through an open campaign
 
-A wallet signs an ask. A wallet that has never been used on Ethereum or on Base is turned away at the door and nothing is stored. The worker screens the rest on the chain where the wallet was active first, gives an approved wallet a slot, and posts the list's root to the campaign's vault, recording the signed post before it sends it. Once the vault's delay is over, the worker submits each claim, so the wallet is paid without paying gas. A wallet that was not approved in full can appeal in one signed line. The worker sends Thuli's decision, with anything that identifies the wallet taken out and never the wallet's own words, to the outside check. The check is advice, and an operator's command makes the owner's call. Every step here is in the code today.
+A wallet signs an ask. A wallet that has never been used on Ethereum or on Base is turned away at the door and nothing is stored. The worker screens the rest on the chain where the wallet was active first, gives an approved wallet a slot, and posts the list's root to the campaign's vault, recording the signed post before it sends it. Once the vault's delay is over, the worker submits each claim, so the wallet is paid without paying gas. A wallet that was not approved in full can appeal in one signed line. The worker sends Thuli's decision, with anything that identifies the wallet taken out and never the wallet's own words, to the outside check. It also asks Thuli's second SERV graph for a second look at the same decision, and refuses an answer that does not match the start and the ceiling it works out itself. Both checks are advice, and an operator's command makes the owner's call. Every step here is in the code today.
 
 ```mermaid
 sequenceDiagram
@@ -123,7 +124,7 @@ sequenceDiagram
   K->>ETH: Read the wallet's facts on the chain it was active on first, at that chain's latest finalized block, and its first funder's code and sent count
   K->>DB: Read the first funders of the campaign's other asks
   K->>K: Link asks that share a funder, set start and ceiling in code
-  K->>SV: Facts, start and ceiling, through the rules graph or the rulebook
+  K->>SV: Facts, start and ceiling, through the sharded screening graph, or the rulebook if the graph fails
   SV-->>K: Action, rule, reason, cited transactions
   K->>K: Output checks, never above the ceiling
   K->>DB: Store the decision, an approved wallet takes the next free slot
@@ -147,6 +148,10 @@ sequenceDiagram
   K->>R: Send Thuli's decision with identifiers removed, never the appellant's text
   R-->>K: Route ship, review or block, and a note
   K->>DB: Store the route and note, the ask is unchanged
+  K->>SV: The stored record, the campaign's numbers and the appealed decision, through the appeal review graph
+  SV-->>K: Advice to reverse, uphold or unclear, with a reason
+  K->>K: Work out the start and the ceiling again, refuse an answer that differs
+  K->>DB: Store the second look beside the appeal, the ask is unchanged
   O->>DB: Settle it: reversed to an approval, which takes the next free slot, or upheld
 ```
 
@@ -172,7 +177,7 @@ flowchart TB
   end
 
   subgraph worker["packages/worker"]
-    CAMPW["campaign: loop, screen, facts, publish, relay, vault, appeals"]
+    CAMPW["campaign: loop, screen, facts, publish, relay, vault, appeals, review"]
     SINGLE["screen/single"]
     REPLAY["replay: decide, runner, scoring, export"]
     REPPO["reppo: client, feedback"]
@@ -189,7 +194,7 @@ flowchart TB
 
   subgraph core["packages/core"]
     SIGN["ask, appeal"]
-    DEC["start, ceiling, decision, graph"]
+    DEC["start, ceiling, decision, graph, graphVersions, appealGraph"]
     FACTS["facts, factsEngine, settings"]
     LEAF["leaf"]
     MONEY["money"]
@@ -217,6 +222,8 @@ flowchart TB
   CAMPW --> VAULTW
   CAMPW --> REPPO
   CAMPW --> SCAMP
+  CAMPW --> SERVC
+  CAMPW --> DEC
   SINGLE --> READ
   SINGLE --> REPLAY
   REPLAY --> SERVC

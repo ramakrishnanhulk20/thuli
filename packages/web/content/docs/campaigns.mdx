@@ -258,7 +258,7 @@ Anyone can rebuild a list's root and compare it with the vault, so nobody has to
 
 ## Appeals
 
-An appeal is a wallet's one line of disagreement with a decision. It goes to the campaign's owner, and an outside judge gives advice on the decision. The owner makes the call.
+An appeal is a wallet's one line of disagreement with a decision. It goes to the campaign's owner. An outside judge and Thuli's own second graph each give advice on the decision. The owner makes the call.
 
 ### Who may file
 
@@ -334,6 +334,31 @@ When the check finishes, Reppo's route, a short note and the evaluation id are s
 A check that could not be made ends with the status `unchecked`, and the page says "The check could not be made". The check status is `queued`, `checking`, `checked` or `unchecked`. With no Reppo key set on the worker, appeals wait in the queue.
 
 The check is advice. Nothing in the code turns Reppo's route or note into a changed decision. The campaign page says so: "This is advice. The campaign's owner makes the final call."
+
+### The second look
+
+Reppo reads the decision as a stranger would. Thuli also takes a second look of its own, on a second SERV graph named `thuli-appeal-review`. The worker sends that graph three things: the wallet's stored record, the campaign's numbers and the decision under appeal. The appellant's words, their hash, the signature and the wallet's address are not sent, so no step can read them.
+
+The graph has five steps. Code goes first. It works out the start and the ceiling again and sorts the decision into one of four kinds, and the kind picks what runs next:
+
+| Kind | What it means | What runs next |
+| --- | --- | --- |
+| A fixed check set it | No judgement could have moved the outcome | Nothing, when code also wrote the reason. When a model worded the reason, one small step checks that it says only what the record shows |
+| A model judged it | A model's judgement set the outcome | A second judge is given the facts and the outcomes the code allows, not the decision, and judges the wallet fresh. Then the reason is checked |
+| Held because the screening could not finish | A hold made on doubt, not on evidence | Nothing: the fixed checks say what the wallet starts at |
+| Not a decision the rules give | The stored decision does not fit the record | Nothing |
+
+The answer is one of three words: `reverse`, `uphold` or `unclear`. `reverse` is given only when the second judge, or the fixed checks on a doubt hold, give the wallet more than the appealed decision did. An appeal never lowers a decision, so the advice never asks for less. When the reason the wallet was shown says something its record does not, the answer is `unclear` and one sentence names what is missing.
+
+Thuli does not take the graph's word for it. It works out the start and the ceiling for the wallet itself and refuses an answer that differs, a reversal its own ceiling leaves no room for, and any sentence that fails its text checks. A refused answer is not kept. Each appeal gets at most 2 calls to the graph, 10 minutes apart, inside the appeal ceilings above.
+
+A kept review is public. `appeal.review` on the ask and on the board holds `advice`, `reason`, `kind`, `secondAction`, `reasonBacked`, `gap` and `reviewedAt`. It is null until a review is kept, and it stays null when the worker has no `SERV_APPEAL_GRAPH_ID` set. An appeal the owner upheld before the review ran still gets its second look, because the decision still stands and the public record should carry both checks. A reversed appeal gets none: the decision it disputed no longer stands.
+
+Like the outside check, the second look is advice. The settlement does not read it.
+
+On the campaign page, a wallet that appealed sees the second look under the outside check: its answer in one line, the reason, how the decision was made, what the second judge gave, and whether the reason the wallet was shown matches its record. Once both checks have answered, one line headed TWO CHECKS says whether they landed on the same side. An opened row on the board shows the two checks side by side. A second look made after the owner settled says so on the page, so nobody reads it as advice the owner had in front of them.
+
+On 7 December 2026 the worker's review step put five real decisions through the live graph: the demo board's appealed ask and four ROBO replay wallets. Two were answered by code alone and used no tokens. One was a fixed-check decision with a model-worded reason: 8,056 tokens in and 71 out, upheld. Two were judged, at 12,204 and 12,180 tokens in. One of those came back `reverse`: a hold on a wallet in a group of 3 whose deposit address is shared by 2 claimants, where the second judge gave a full reward. The other came back `unclear`. The five appeals were test appeals on a database that was thrown away afterwards. No wallet's owner wrote them and nothing on the public board changed.
 
 ### Bound to the decision it disputes
 

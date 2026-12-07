@@ -3,7 +3,7 @@ title: How it works
 description: The four steps from public chain data to a decision, and how approved wallets get paid.
 ---
 
-Thuli turns a wallet into a decision in four steps. Code measures and sets every limit. A model, SERV Reasoning by OpenServ, writes the reason. Code then checks the model's answer before it is used.
+Thuli turns a wallet into a decision in four steps. Code measures and sets every limit. A graph on SERV Reasoning, by OpenServ, applies the rulebook and calls a model only for a wallet whose links leave something to judge. Code then checks the graph's answer before it is used.
 
 ```mermaid
 flowchart TD
@@ -39,9 +39,11 @@ Nine fixed checks, A1 to A9, run in order and the first match wins. That match i
 
 ## Step 3. SERV Reasoning applies the written rulebook
 
-The model reads the facts and the written rulebook and returns an outcome, a reason of at most 280 characters, and the transactions it cites. It is told the start is usually the answer. It can lower a wallet to a hold, with rule B1. In one narrow case it can raise a held wallet, with rule B2, when the shared links look like ordinary infrastructure. It can never go above the ceiling. The reason on each wallet comes from this model, but the code owns every limit: the ceiling, the output checks and the vault's per-wallet cap.
+The rulebook runs as a graph of six steps on SERV Reasoning. The first step is code. It repeats the fixed checks and settles every wallet whose outcome no judgement could change, with a reason written from the wallet's own numbers. No model is called for that wallet.
 
-The replay's latest run uses a graph that cuts this step into smaller ones: code settles a wallet with no link of its own, and a model is called only for a linked wallet. The steps and the measured difference are on [Graph sharding](/docs/graph-sharding).
+A held wallet the code would allow more for, or a rewarded wallet that made links itself, goes to a small model step that answers one question: do these links look like one operator, or like ordinary shared services. That step can lower a rewarded wallet to a hold, with rule B1. It can raise a held wallet whose links look like ordinary infrastructure, with rule B2. When the evidence points both ways, a larger model weighs it. A writer step then words the reason in at most 280 characters, and a last code step checks the finished answer. Nothing in the graph can go above the ceiling, and the code owns every limit: the ceiling, the output checks and the vault's per-wallet cap.
+
+A wallet checked alone, as on the free check and the paid route, has no claim list around it and so no link to judge. Its answer comes from the code step. The steps, the models and two full runs side by side are on [Graph sharding](/docs/graph-sharding).
 
 ## Step 4. Code checks the answer like untrusted input
 
