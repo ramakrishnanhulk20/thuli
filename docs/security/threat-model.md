@@ -826,13 +826,16 @@ or attack that demonstrates it. A change that touches an invariant also carries 
   not cover the call all count. The second call waits 600 seconds, longer than a call can last, so two workers
   never both call for one appeal. A review that fails, is refused or never arrives leaves the advice empty, and after
   the last allowed call the review ends with a fixed note; the outside check, the owner's settlement and the board
-  do not wait for it, and a settled appeal is never handed out. Upheld by: `takeAppealReview`, `recordAppealReview`
+  do not wait for it. An appeal the owner upheld is still handed out, inside the same two calls, so the public
+  record carries its second look; a reversed appeal never is, because the decision it disputed no longer stands.
+  Upheld by: `takeAppealReview`, `recordAppealReview`
   and `endAppealReview` in `packages/store/src/appeals.ts`; the `appeals_review_tries` check in
   `packages/store/migrations/014_appeal_review.sql`; and `reviewNext` in `packages/worker/src/campaign/review.ts`,
   which makes one call per hand-out and never retries inside it. Non-goal: reviews have no daily budget of their
   own beyond the appeal ceilings; a wallet has one appeal per campaign, so the ceiling of two is also per wallet. Shown by: `packages/store/test/appeals.test.ts`, "C66: hands an open appeal
   out with the decision and what the ask kept, counts the call, waits before a second, and never makes a third" and
-  "never hands out a settled appeal"; and `packages/worker/test/campaignReview.test.ts`, "C66: calls at most twice
+  "hands out an appeal the owner upheld, and keeps its review beside the settlement" and "never hands out a reversed
+  appeal"; and `packages/worker/test/campaignReview.test.ts`, "C66: calls at most twice
   for one appeal when ..., then ends the review with no advice" (seven ways to fail), "makes no call once the step
   is told to stop, and the take still counts (C41, C66)" and "C66: a review that fails blocks neither the outside
   check nor the settlement". Measured on live SERV on 7 Dec 2026, not proven by a test: a review made by code alone

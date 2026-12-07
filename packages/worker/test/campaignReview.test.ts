@@ -406,10 +406,13 @@ describe('the review step in the loop', () => {
     const settled = await settleAppeal(db, { campaignId: CAMPAIGN, wallet, outcome: 'upheld', newAction: null, ownerNote: null }, clock);
     expect(settled).toEqual({ slot: null });
     expect(await owned(wallet)).toMatchObject({ outcome: 'upheld', review: null });
-    // The owner has decided, so the second call is never made.
+    // An upheld decision still stands, so the one remaining call is made, and no third after it.
+    later(REVIEW_RETRY_SECONDS + 1);
+    expect((await runOnce(worker)).review).toMatchObject({ kind: 'ended' });
     later(REVIEW_RETRY_SECONDS + 1);
     expect((await runOnce(worker)).review).toEqual({ kind: 'idle' });
-    expect(graph.sent).toHaveLength(1);
+    expect(graph.sent).toHaveLength(2);
+    expect(await owned(wallet)).toMatchObject({ outcome: 'upheld', review: null });
   });
 
   it('reviews one appeal per run, after the appeal step, without the outside check', async () => {

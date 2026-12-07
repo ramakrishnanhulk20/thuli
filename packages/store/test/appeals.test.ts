@@ -1081,13 +1081,26 @@ for (const { name, open } of TARGETS) {
         }
       });
 
-      it('never hands out a settled appeal', async () => {
+      it('hands out an appeal the owner upheld, and keeps its review beside the settlement', async () => {
         await createCampaign(db, terms());
         expect(await decided(1, 'hold', { record: RECORD })).toEqual({ slot: null });
         expect(await addAppeal(db, appeal(1), NOW)).toBe('queued');
         expect(await settleAppeal(db, { campaignId: CAMPAIGN, wallet: wallet(1), outcome: 'upheld', newAction: null, ownerNote: null }, plus(1))).toEqual({ slot: null });
+        expect(await takeAppealReview(db, plus(2), WAIT)).toMatchObject({ wallet: wallet(1), tries: 1, action: 'hold' });
+        expect(await recordAppealReview(db, key(1), REVIEW, plus(3))).toBe(true);
+        expect(await owned(1)).toMatchObject({ outcome: 'upheld', reviewTries: 1, review: { advice: REVIEW.advice } });
+        expect(await takeAppealReview(db, plus(100_000), WAIT)).toBeNull();
+      });
+
+      it('never hands out a reversed appeal', async () => {
+        await createCampaign(db, terms());
+        expect(await decided(1, 'hold', { record: RECORD })).toEqual({ slot: null });
+        expect(await addAppeal(db, appeal(1), NOW)).toBe('queued');
+        const settled = await settleAppeal(db, { campaignId: CAMPAIGN, wallet: wallet(1), outcome: 'reversed', newAction: 'full', ownerNote: null }, plus(1));
+        expect('refused' in settled).toBe(false);
         expect(await takeAppealReview(db, plus(2), WAIT)).toBeNull();
-        expect(await owned(1)).toMatchObject({ reviewTries: 0, review: null, reviewNote: null });
+        expect(await takeAppealReview(db, plus(100_000), WAIT)).toBeNull();
+        expect(await owned(1)).toMatchObject({ outcome: 'reversed', reviewTries: 0, review: null, reviewNote: null });
       });
 
       it('endAppealReview ends a review with no advice, once, and nothing is written or handed out after it', async () => {

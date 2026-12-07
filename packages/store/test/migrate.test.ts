@@ -465,7 +465,7 @@ describe('migrate', () => {
     await expect(db.query('UPDATE appeals SET unclear_submits = -1 WHERE wallet = $1', [checked])).rejects.toThrow(StoreError);
   });
 
-  it('a database made through 013, holding an open and a settled appeal, migrates on to 014 with neither reviewed and only the open one due a review', async () => {
+  it('a database made through 013, holding an open and an upheld appeal, migrates on to 014 with neither reviewed and both due a review', async () => {
     const before = [
       '002_campaigns.sql', '003_retries_and_vault_block.sql', '004_paid_results.sql', '005_list_sending.sql', '006_appeals.sql',
       '007_screening_tries.sql', '008_post_nonce.sql', '009_reppo_verdict.sql', '010_appeal_submit_mark.sql',
@@ -515,8 +515,14 @@ describe('migrate', () => {
       [settled, 'upheld', 0, null, null],
     ]);
     expect((await getAppeal(db, 'old', open))?.review).toBeNull();
-    expect(await takeAppealReview(db, new Date('2026-11-11T12:10:00.000Z'), 600)).toMatchObject({ wallet: open, tries: 1, record: { group_size: 8 } });
-    expect(await takeAppealReview(db, new Date('2026-11-11T12:10:01.000Z'), 600)).toBeNull();
+    // An upheld decision still stands, so its appeal is handed out like the open one (C66). Both were filed at once.
+    const taken = [
+      await takeAppealReview(db, new Date('2026-11-11T12:10:00.000Z'), 600),
+      await takeAppealReview(db, new Date('2026-11-11T12:10:01.000Z'), 600),
+    ];
+    expect(taken.map((take) => take?.wallet).sort()).toEqual([open, settled].sort());
+    for (const take of taken) expect(take).toMatchObject({ tries: 1, record: { group_size: 8 } });
+    expect(await takeAppealReview(db, new Date('2026-11-11T12:10:02.000Z'), 600)).toBeNull();
     await expect(db.query('UPDATE appeals SET review_advice = $2 WHERE wallet = $1', [open, 'reverse'])).rejects.toThrow(StoreError);
     await expect(db.query('UPDATE appeals SET review_tries = 3 WHERE wallet = $1', [open])).rejects.toThrow(StoreError);
   });

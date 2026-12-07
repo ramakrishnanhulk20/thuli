@@ -9,8 +9,8 @@
 // and BASE_SEPOLIA_RPC_URL from .env, and the factory from packages/contracts/deployments/base-sepolia.json. It serves
 // every open campaign in the store, so starting a campaign needs no change here. The database must be migrated first
 // (npm run db:migrate). REPPO_API_KEY and REPPO_BASE_URL are optional: with them, each appeal gets Reppo's outside
-// check; without them, appeals wait in the queue. SERV_APPEAL_GRAPH_ID is optional: with it, each open appeal also
-// gets a review from Thuli's second SERV graph, as advice for the campaign's owner. When ETH_RPC_URL and BASE_RPC_URL (default: Base's public endpoint)
+// check; without them, appeals wait in the queue. SERV_APPEAL_GRAPH_ID is optional: with it, each appeal that is open
+// or was upheld also gets a review from Thuli's second SERV graph, as advice for the campaign's owner. When ETH_RPC_URL and BASE_RPC_URL (default: Base's public endpoint)
 // both serve old state and traces, which a probe checks at start, each ask is screened on Ethereum or Base history,
 // whichever is older, read over those RPCs; otherwise on Ethereum only, as one line at start says. BLOCKSCOUT_API_KEY is
 // optional, sent only when BLOCKSCOUT_ETH_API is Blockscout's keyed host.

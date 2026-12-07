@@ -978,18 +978,20 @@ function funderOf(value: unknown): TakenReview['funder'] {
 }
 
 /**
- * Hands one open appeal out for one call to the appeal review graph, counting the call in the same statement that
+ * Hands one appeal out for one call to the appeal review graph, counting the call in the same statement that
  * hands it out, so a worker stopped at any later point has still counted it and no appeal can cause more than
  * APPEAL_REVIEW_MAX_TRIES calls (C66). A second call is handed out only once retryAfterSeconds have passed since the
  * first, so two workers do not both call for one appeal while the first is still out.
  *
- * Open appeals with no review yet are read oldest first, one at a time and at most 1,000 a call, each row locked for
- * this transaction and any another taker holds skipped. In that order, each one that can never be reviewed ends with no
+ * Appeals that are open, or that the owner upheld, and have no review yet are read oldest first, one at a time and at
+ * most 1,000 a call, each row locked for this transaction and any another taker holds skipped. In that order, each one that can never be reviewed ends with no
  * advice and a fixed cause, until one can be handed out: an appeal whose ask kept no record ends with
- * APPEAL_REVIEW_NO_RECORD, and one whose ask no longer has the appealed action and rule with APPEAL_DECISION_CHANGED. A settled
- * appeal is never handed out: the owner has decided, and advice would arrive too late to be read.
+ * APPEAL_REVIEW_NO_RECORD, and one whose ask no longer has the appealed action and rule with APPEAL_DECISION_CHANGED. An
+ * upheld appeal is handed out like an open one: its decision still stands, and the public record carries the second
+ * look even when it arrives after the owner settled. A reversed appeal is never handed out: the decision it disputed
+ * no longer stands.
  *
- * Before that, at most 100 open appeals whose last allowed call was handed out, never reported back and has passed its
+ * Before that, at most 100 such appeals whose last allowed call was handed out, never reported back and has passed its
  * wait are ended with APPEAL_REVIEW_NO_ANSWER, so a worker stopped mid-call leaves no review open for ever.
  *
  * Nothing here reads or changes the outside check, the ask or the settlement, and none of them waits for a review.
@@ -1005,7 +1007,7 @@ export async function takeAppealReview(db: Db, now: Date, retryAfterSeconds: num
       `UPDATE appeals SET review_note = $2, reviewed_at = $1::timestamptz, review_retry_at = NULL
         WHERE (campaign_id, wallet) IN (
           SELECT campaign_id, wallet FROM appeals
-           WHERE outcome = 'open' AND reviewed_at IS NULL AND review_tries >= $3 AND review_retry_at <= $1::timestamptz
+           WHERE outcome IN ('open', 'upheld') AND reviewed_at IS NULL AND review_tries >= $3 AND review_retry_at <= $1::timestamptz
            ORDER BY filed_at, campaign_id, wallet
            LIMIT $4
            FOR UPDATE SKIP LOCKED)`,
@@ -1016,7 +1018,7 @@ export async function takeAppealReview(db: Db, now: Date, retryAfterSeconds: num
         `SELECT ap.campaign_id, ap.wallet, ap.appealed_action, ap.appealed_rule, a.action, a.rule, a.record IS NOT NULL AS has_record
            FROM appeals ap
            JOIN asks a ON a.campaign_id = ap.campaign_id AND a.wallet = ap.wallet
-          WHERE ap.outcome = 'open' AND ap.reviewed_at IS NULL AND ap.review_tries < $2
+          WHERE ap.outcome IN ('open', 'upheld') AND ap.reviewed_at IS NULL AND ap.review_tries < $2
             AND (ap.review_retry_at IS NULL OR ap.review_retry_at <= $1::timestamptz)
           ORDER BY ap.filed_at, ap.campaign_id, ap.wallet
           LIMIT 1

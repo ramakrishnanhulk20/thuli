@@ -104,7 +104,7 @@ function prepare(taken: TakenReview, settings: Settings): Prepared | { cause: st
 }
 
 /**
- * One step of the appeal review: takes at most one open appeal, asks Thuli's appeal review graph about the decision
+ * One step of the appeal review: takes at most one appeal that is open or was upheld, asks Thuli's appeal review graph about the decision
  * under appeal, and keeps the advice beside the appeal for the campaign's owner.
  *
  * What is sent is the wallet's record, the campaign's numbers and the stored decision. The appeal's text, its hash,
