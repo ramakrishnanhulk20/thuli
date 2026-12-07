@@ -788,6 +788,12 @@ export const APPEAL_COPY = {
   uncheckedLine: "The outside check could not be made. Your appeal is still with the campaign's owner.",
   boardLabel: 'OUTSIDE CHECK',
   boardUnchecked: 'The check could not be made',
+  reviewLabel: 'SECOND LOOK ON A SERV GRAPH',
+  reviewAdvice: "Advice as well. Nothing applies it: the campaign's owner settles the appeal.",
+  reviewLate: 'This second look was made after the owner settled the appeal.',
+  boardReviewLabel: 'SECOND LOOK',
+  gapLabel: 'NOT IN THE RECORD',
+  twoChecksLabel: 'TWO CHECKS',
 } as const;
 
 export type AppealPanel = { kind: 'hidden' } | { kind: 'form' } | { kind: 'filed'; appeal: AppealView };
@@ -837,6 +843,84 @@ export function checkedWords(appeal: AppealView): { headline: string; tone: Appe
     advice: APPEAL_COPY.advice,
     evalLine: appeal.reppoEvalId === null ? null : `Reppo check ${appeal.reppoEvalId}`,
   };
+}
+
+const ADVICE_WORDS: Record<AppealReviewView['advice'], { headline: string; tone: AppealTone }> = {
+  uphold: { headline: 'The second look agreed with the decision.', tone: 'hold' },
+  unclear: { headline: 'The second look could not settle it.', tone: 'partial' },
+  reverse: { headline: 'The second look would give this wallet more.', tone: 'full' },
+};
+
+const KIND_WORDS: Record<AppealReviewView['kind'], string> = {
+  fixed_by_code: 'A fixed check set it',
+  judged: 'A model judged it',
+  held_on_doubt: 'Held because the screening could not finish',
+  inconsistent: 'Not a decision the rules give',
+};
+
+const SECOND_ACTION_WORDS: Record<NonNullable<AppealReviewView['secondAction']>, string> = {
+  full: 'A full reward',
+  partial: 'A partial reward',
+  hold: 'A hold',
+  exclude: 'An exclusion',
+};
+
+/** What a second judge gave. Only a judged decision is put to one, and it may answer that it cannot tell. */
+function secondJudgeWords(review: AppealReviewView): string {
+  if (review.secondAction !== null) return SECOND_ACTION_WORDS[review.secondAction];
+  return review.kind === 'judged' ? 'It could not tell' : 'Not asked';
+}
+
+function reasonShownWords(backed: boolean | null): string {
+  if (backed === null) return 'Not looked at';
+  return backed ? 'Matches the record' : 'Says more than the record shows';
+}
+
+export interface ReviewWords {
+  headline: string;
+  tone: AppealTone;
+  reason: string;
+  facts: readonly { name: string; value: string }[];
+  /** What the reason the wallet was shown says that its record does not, when the review named it. */
+  gap: string | null;
+  advice: string;
+}
+
+/** The second look's answer: its headline and the colour of its drop, its reason, three facts about how it got there, and the gap when one was named. */
+export function reviewWords(review: AppealReviewView): ReviewWords {
+  const words = ADVICE_WORDS[review.advice];
+  return {
+    headline: words.headline,
+    tone: words.tone,
+    reason: review.reason,
+    facts: [
+      { name: 'HOW IT WAS DECIDED', value: KIND_WORDS[review.kind] },
+      { name: 'A SECOND JUDGE GAVE', value: secondJudgeWords(review) },
+      { name: 'THE REASON SHOWN', value: reasonShownWords(review.reasonBacked) },
+    ],
+    gap: review.gap,
+    advice: APPEAL_COPY.reviewAdvice,
+  };
+}
+
+/** Says so when the second look was made after the owner's call, since the owner never had it in front of them. Null otherwise. */
+export function lateReviewLine(appeal: AppealView): string | null {
+  if (appeal.review === null || appeal.settledAt === null) return null;
+  return Date.parse(appeal.review.reviewedAt) > Date.parse(appeal.settledAt) ? APPEAL_COPY.reviewLate : null;
+}
+
+/**
+ * One line for the two checks together, with the colour of each one's drop, outside check first. Null until both have
+ * answered in a form Thuli could read. The words say only where the two landed; neither check is weighed against the other.
+ */
+export function twoChecksWords(appeal: AppealView): { text: string; tones: readonly [AppealTone, AppealTone] } | null {
+  if (appeal.checkStatus !== 'checked' || appeal.reppoRoute === null || appeal.review === null) return null;
+  const tones = [ROUTE_WORDS[appeal.reppoRoute].tone, ADVICE_WORDS[appeal.review.advice].tone] as const;
+  const pair = `${appeal.reppoRoute} ${appeal.review.advice}`;
+  if (pair === 'ship uphold') return { text: 'Both checks side with the decision.', tones };
+  if (pair === 'block reverse') return { text: 'Both checks side with the wallet.', tones };
+  if (pair === 'review unclear') return { text: 'Neither check settled it.', tones };
+  return { text: 'The two checks landed in different places.', tones };
 }
 
 /** The owner's call once made, or null while the appeal is open. */

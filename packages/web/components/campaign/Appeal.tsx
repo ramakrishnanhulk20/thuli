@@ -19,27 +19,23 @@ import {
   appealRefusalText,
   appealStage,
   checkedWords,
+  lateReviewLine,
   NOTICE_TEXT,
   postAppeal,
   refusalWords,
+  reviewWords,
   settledWords,
   type AppealPanel,
   type AppealPost,
-  type AppealTone,
+  type AppealReviewView,
   type AppealView,
 } from '@/lib/campaign';
 import { Drop } from '../Drop';
 import styles from './campaign.module.css';
+import { TONE_CLASS, TwoChecks } from './TwoChecks';
 
 // A signature is good for 600 seconds at the route; the same signed body is sent again only while it is younger than this.
 const RESEND_LIMIT_MILLISECONDS = 540_000;
-
-const TONE_CLASS: Record<AppealTone, string> = {
-  hold: styles.toneHold ?? '',
-  partial: styles.tonePartial ?? '',
-  full: styles.toneFull ?? '',
-  quiet: styles.toneQuiet ?? '',
-};
 
 interface Signed {
   wallet: string;
@@ -65,9 +61,53 @@ function Settled({ appeal }: { appeal: AppealView }) {
   );
 }
 
+/** The second look Thuli's appeal review graph took at the decision, under the outside check. */
+function SecondLook({ review, late }: { review: AppealReviewView; late: string | null }) {
+  const words = reviewWords(review);
+  return (
+    <div className={styles.secondLook} data-second-look={review.advice}>
+      <p className={styles.appealLabel}>{APPEAL_COPY.reviewLabel}</p>
+      <div className={`${styles.appealRise} ${styles.secondRise}`}>
+        <div className={styles.checkHead}>
+          <Drop width={8} className={`${styles.checkDrop} ${TONE_CLASS[words.tone]}`} />
+          <h4 className={styles.checkHeadline} data-second-headline>
+            {words.headline}
+          </h4>
+        </div>
+        <p className={styles.appealLine} data-second-reason>
+          {words.reason}
+        </p>
+        {words.gap === null ? null : (
+          <p className={styles.secondGap} data-second-gap>
+            <span className={styles.secondGapLabel}>{APPEAL_COPY.gapLabel}</span>
+            {words.gap}
+          </p>
+        )}
+        <dl className={styles.secondFacts}>
+          {words.facts.map((fact) => (
+            <div key={fact.name}>
+              <dt className={styles.factName}>{fact.name}</dt>
+              <dd className={styles.secondFactValue}>{fact.value}</dd>
+            </div>
+          ))}
+        </dl>
+        <p className={styles.appealSmall} data-second-advice>
+          {words.advice}
+        </p>
+        {late === null ? null : (
+          <p className={styles.appealSmall} data-second-late>
+            {late}
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}
+
 /** What the visitor sees once an appeal is filed: with the judge, the judges' answer, or that no check could be made. */
 function Filed({ appeal }: { appeal: AppealView | null }) {
   const stage = appeal === null ? 'judge' : appealStage(appeal);
+  const second = appeal !== null && appeal.review !== null ? <SecondLook review={appeal.review} late={lateReviewLine(appeal)} /> : null;
   if (stage === 'judge') {
     return (
       <div className={styles.appeal} data-appeal="judge">
@@ -76,6 +116,7 @@ function Filed({ appeal }: { appeal: AppealView | null }) {
           <span className={styles.appealState}>{APPEAL_COPY.withJudge}</span>
         </div>
         <p className={styles.appealLine}>{APPEAL_COPY.judgeLine}</p>
+        {second}
       </div>
     );
   }
@@ -85,6 +126,7 @@ function Filed({ appeal }: { appeal: AppealView | null }) {
       <div className={styles.appeal} data-appeal="unchecked">
         <p className={styles.appealLabel}>{APPEAL_COPY.filedLabel}</p>
         <p className={styles.appealLine}>{APPEAL_COPY.uncheckedLine}</p>
+        {second}
         <Settled appeal={appeal} />
       </div>
     );
@@ -92,6 +134,7 @@ function Filed({ appeal }: { appeal: AppealView | null }) {
   const words = checkedWords(appeal);
   return (
     <div className={styles.appeal} data-appeal="checked">
+      {second === null ? null : <TwoChecks appeal={appeal} className={styles.twoChecksPanel} />}
       <p className={styles.appealLabel}>{APPEAL_COPY.checkedLabel}</p>
       <div className={styles.appealRise} data-check>
         <div className={styles.checkHead}>
@@ -114,6 +157,7 @@ function Filed({ appeal }: { appeal: AppealView | null }) {
           </p>
         )}
       </div>
+      {second}
       <Settled appeal={appeal} />
     </div>
   );

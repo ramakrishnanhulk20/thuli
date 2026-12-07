@@ -51,6 +51,7 @@ import {
   funderFanoutText,
   funderKindWords,
   groupText,
+  lateReviewLine,
   isAcceptingAsks,
   isAskJson,
   isAppealView,
@@ -76,11 +77,13 @@ import {
   refusalFor,
   rowPayout,
   refusalWords,
+  reviewWords,
   SLOWED_LINE,
   SLOWED_POLL_MILLISECONDS,
   showsWhatToDo,
   sessionFor,
   settledWords,
+  twoChecksWords,
   statusLine,
   usdc,
   walletAmount,
@@ -972,6 +975,61 @@ describe('the words of a filed appeal', () => {
     expect(boardCheckWords(view('checking'))).toEqual({ headline: 'With the outside judge', note: null });
     expect(boardCheckWords(view('unchecked'))).toEqual({ headline: 'The check could not be made', note: null });
     expect(APPEAL_COPY.boardLabel).toBe('OUTSIDE CHECK');
+  });
+
+  const reviewOf = (overrides: Record<string, unknown> = {}) => fx.review(overrides) as unknown as NonNullable<AppealView['review']>;
+
+  it('writes the second look: a headline in the colour of its advice, the reason, three facts and the gap', () => {
+    const cases = [
+      ['uphold', 'The second look agreed with the decision.', 'hold'],
+      ['unclear', 'The second look could not settle it.', 'partial'],
+      ['reverse', 'The second look would give this wallet more.', 'full'],
+    ] as const;
+    for (const [advice, headline, tone] of cases) {
+      const words = reviewWords(reviewOf({ advice }));
+      expect([words.headline, words.tone], advice).toEqual([headline, tone]);
+    }
+    const judged = reviewWords(reviewOf());
+    expect(judged.reason).toBe(fx.review().reason);
+    expect(judged.gap).toBe(fx.review().gap);
+    expect(judged.advice).toBe(APPEAL_COPY.reviewAdvice);
+    expect(judged.facts).toEqual([
+      { name: 'HOW IT WAS DECIDED', value: 'A model judged it' },
+      { name: 'A SECOND JUDGE GAVE', value: 'A partial reward' },
+      { name: 'THE REASON SHOWN', value: 'Says more than the record shows' },
+    ]);
+  });
+
+  it('never says a second judge answered when none was asked, and says so when one could not tell', () => {
+    const value = (overrides: Record<string, unknown>, index: number) => reviewWords(reviewOf(overrides)).facts[index]?.value;
+    expect(value({ kind: 'judged', secondAction: null }, 1)).toBe('It could not tell');
+    for (const kind of ['fixed_by_code', 'held_on_doubt', 'inconsistent']) expect(value({ kind, secondAction: null }, 1), kind).toBe('Not asked');
+    expect(value({ kind: 'fixed_by_code' }, 0)).toBe('A fixed check set it');
+    expect(value({ kind: 'held_on_doubt' }, 0)).toBe('Held because the screening could not finish');
+    expect(value({ kind: 'inconsistent' }, 0)).toBe('Not a decision the rules give');
+    expect(value({ reasonBacked: true }, 2)).toBe('Matches the record');
+    expect(value({ reasonBacked: null }, 2)).toBe('Not looked at');
+    for (const [action, words] of [['full', 'A full reward'], ['hold', 'A hold'], ['exclude', 'An exclusion']] as const) expect(value({ secondAction: action }, 1)).toBe(words);
+  });
+
+  it('says so when the second look was made after the owner settled, and only then', () => {
+    const at = (settledAt: string | null, reviewedAt: string) => lateReviewLine(view('ship', { outcome: settledAt === null ? 'open' : 'upheld', settledAt, review: fx.review({ reviewedAt }) }));
+    expect(at('2026-11-13T13:11:51.672Z', '2026-12-07T18:36:17.533Z')).toBe('This second look was made after the owner settled the appeal.');
+    expect(at('2026-12-07T18:40:00.000Z', '2026-12-07T18:36:17.533Z')).toBeNull();
+    expect(at(null, '2026-12-07T18:36:17.533Z')).toBeNull();
+    expect(lateReviewLine(view('ship', { outcome: 'upheld', settledAt: '2026-11-13T13:11:51.672Z' }))).toBeNull();
+  });
+
+  it('sums the two checks in one line only when both answered, and never weighs one against the other', () => {
+    const both = (route: 'ship' | 'review' | 'block', advice: string) => twoChecksWords(view(route, { review: fx.review({ advice }) }));
+    expect(both('ship', 'uphold')).toEqual({ text: 'Both checks side with the decision.', tones: ['hold', 'hold'] });
+    expect(both('block', 'reverse')).toEqual({ text: 'Both checks side with the wallet.', tones: ['full', 'full'] });
+    expect(both('review', 'unclear')).toEqual({ text: 'Neither check settled it.', tones: ['partial', 'partial'] });
+    expect(both('ship', 'reverse')).toEqual({ text: 'The two checks landed in different places.', tones: ['hold', 'full'] });
+    expect(both('block', 'uphold')?.text).toBe('The two checks landed in different places.');
+    expect(both('review', 'uphold')?.text).toBe('The two checks landed in different places.');
+    expect(twoChecksWords(view('ship'))).toBeNull();
+    for (const kind of ['queued', 'checking', 'unchecked', 'unreadable'] as const) expect(twoChecksWords(view(kind, { review: fx.review() })), kind).toBeNull();
   });
 
   it('puts a chip on an appealed row: APPEALED, or REVERSED in the full colour', () => {

@@ -15,6 +15,7 @@ import {
   funderFanoutText,
   funderKindWords,
   groupText,
+  lateReviewLine,
   mergeBoard,
   mergePayouts,
   outcomeWords,
@@ -22,13 +23,16 @@ import {
   rowPayout,
   payoutWords,
   pollDelay,
+  reviewWords,
   settledWords,
   type AppealCounts,
+  type AppealReviewView,
   type AppealView,
   type AskJson,
   type PayoutJson,
 } from '@/lib/campaign';
 import { Drop } from '../Drop';
+import { TwoChecks } from './TwoChecks';
 import { CitedList, WhatToDo } from './Decision';
 import { useReadPause } from './useReadPause';
 import { useNow, useVisibleInterval } from './useVisibleInterval';
@@ -103,6 +107,46 @@ function BoardCheck({ appeal }: { appeal: AppealView }) {
   );
 }
 
+/** The second look Thuli's appeal review graph took at an appealed row. */
+function BoardReview({ review, late }: { review: AppealReviewView; late: string | null }) {
+  const words = reviewWords(review);
+  return (
+    <div className={styles.boardCheck} data-board-review={review.advice}>
+      <p className={styles.factName}>{APPEAL_COPY.boardReviewLabel}</p>
+      <p className={styles.factValue} data-board-review-headline>
+        {words.headline}
+      </p>
+      <p className={styles.factValue} data-board-review-reason>
+        {words.reason}
+      </p>
+      {words.gap === null ? null : (
+        <p className={styles.factValue} data-board-review-gap>
+          {`Not in the record: ${words.gap}`}
+        </p>
+      )}
+      {late === null ? null : (
+        <p className={styles.appealCounts} data-board-review-late>
+          {late}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** The outside check of an appealed row and, beside it, the second look when one was kept. */
+function BoardChecks({ appeal }: { appeal: AppealView }) {
+  if (appeal.review === null) return <BoardCheck appeal={appeal} />;
+  return (
+    <>
+      <TwoChecks appeal={appeal} className={styles.twoChecksBoard} />
+      <div className={styles.boardChecks} data-board-checks>
+        <BoardCheck appeal={appeal} />
+        <BoardReview review={appeal.review} late={lateReviewLine(appeal)} />
+      </div>
+    </>
+  );
+}
+
 function BoardPayout({ payout, chain }: { payout: PayoutJson; chain: number }) {
   const link = txLink(chain, payout.transaction);
   return (
@@ -159,7 +203,7 @@ function BoardRow({ ask, payout, chain, now }: { ask: AskJson; payout: PayoutJso
           <CitedList hashes={ask.citedTxs ?? []} chain={ask.facts?.chain ?? 'ethereum'} />
           <Facts ask={ask} />
           {payout === null ? null : <BoardPayout payout={payout} chain={chain} />}
-          {ask.appeal ? <BoardCheck appeal={ask.appeal} /> : null}
+          {ask.appeal ? <BoardChecks appeal={ask.appeal} /> : null}
         </div>
       ) : null}
     </li>
