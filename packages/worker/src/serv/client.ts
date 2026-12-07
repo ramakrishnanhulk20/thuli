@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { GRAPH_ANSWER_JSON_SCHEMA, GraphRecord, graphVersion } from '@thuli/core';
+import { AppealReviewInput, GRAPH_ANSWER_JSON_SCHEMA, GraphRecord, graphVersion, type ScreenedWallet } from '@thuli/core';
 import { loadEnv } from '../env.ts';
 import { fetchJsonCapped, type JsonReply } from '../http.ts';
 
@@ -18,6 +18,15 @@ export interface ServReply {
   answerProblem: string | null;
   /** SERV's token counts for this call, or null when it sent none or sent something odd. */
   usage: { inputTokens: number; outputTokens: number } | null;
+  /** The graph that gave this reply. Absent on the plain model route. */
+  graphId?: string;
+}
+
+/** What the appeal review graph sent back, unread: fromAppealReview decides whether any of it is kept. */
+export interface ReviewReply {
+  requestId: string | null;
+  rawText: string;
+  usage: ServReply['usage'];
 }
 
 export class ServError extends Error {
@@ -139,37 +148,67 @@ function outputText(body: ResponsesBody): string {
   return parts.join('');
 }
 
-/**
- * Runs one wallet through a frozen rulebook graph on SERV v3. Each graph id has its own input and answer shapes, so
- * the flat record is translated into that graph's input and travels as JSON in `instructions`, and nothing else is
- * sent: graph generation fails whenever the prompt names a caller tool, so the graph gets none, and any funder lookup
- * is bought by Thuli's code before the call. The record is checked during translation, so a bad one throws before it
- * is sent. The reply is translated back into our answer; when that fails, answer is null and answerProblem says why.
- * Never streams. Each request has a 120 second timeout.
- *
- * @throws ServError for a graph id with no translation (before any request), a non-2xx status, a reply in an
- * unexpected shape, or a reply that asks for a tool.
- * @throws GraphVersionError when the record holds a fact the graph has no field for, before any request.
- */
-export async function decideViaGraph(record: GraphRecord, opts: ServConnection & { graphId: string }): Promise<ServReply> {
-  const version = graphVersion(opts.graphId);
-  if (version === undefined) throw new ServError(`no translation for graph ${opts.graphId}`, null, null);
-  const instructions = JSON.stringify(version.toInput(record));
-  const { reply, requestId } = await postJson(opts, '/responses', { model: opts.graphId, instructions });
-  const body = parseResponsesBody(reply.json, requestId);
+// No graph of ours is given a tool, so a reply that asks for one is refused before any of its text is read.
+function refuseToolCall(body: ResponsesBody, requestId: string | null): void {
   const askedForTool = body.output.some(
     (item) => typeof item === 'object' && item !== null && (item as { type?: unknown }).type === 'function_call',
   );
   if (askedForTool) throw new ServError('the graph asked for a tool, and this build gives it none', null, requestId);
+}
+
+/**
+ * Runs one wallet through a rulebook graph on SERV v3. Each graph id has its own input and answer shapes, so the
+ * wallet is translated into that graph's input and travels as JSON in `instructions`, and nothing else is sent:
+ * graph generation fails whenever the prompt names a caller tool, so the graph gets none, and any funder lookup is
+ * bought by Thuli's code before the call. The input is checked during translation, so a bad one throws before it is
+ * sent. The reply is translated back into our answer; when that fails, answer is null and answerProblem says why.
+ * Never streams. Each request has a 120 second timeout.
+ *
+ * @param wallet The facts and settings the record was built from. A graph whose first step is code is sent these,
+ * and its reply is checked against what Thuli's own code gives for them.
+ * @throws ServError for a graph id with no translation (before any request), a non-2xx status, a reply in an
+ * unexpected shape, or a reply that asks for a tool.
+ * @throws GraphVersionError when the record holds a fact the graph has no field for, before any request.
+ */
+export async function decideViaGraph(
+  record: GraphRecord,
+  wallet: ScreenedWallet,
+  opts: ServConnection & { graphId: string },
+): Promise<ServReply> {
+  const version = graphVersion(opts.graphId);
+  if (version === undefined) throw new ServError(`no translation for graph ${opts.graphId}`, null, null);
+  const instructions = JSON.stringify(version.toInput(record, wallet));
+  const { reply, requestId } = await postJson(opts, '/responses', { model: opts.graphId, instructions });
+  const body = parseResponsesBody(reply.json, requestId);
+  refuseToolCall(body, requestId);
   const rawText = outputText(body);
-  const translated = version.toAnswer(rawText, record);
+  const translated = version.toAnswer(rawText, record, wallet);
   return {
     requestId,
     rawText,
     answer: translated.ok ? translated.answer : null,
     answerProblem: translated.ok ? null : translated.cause,
     usage: graphUsage(reply.json),
+    graphId: opts.graphId,
   };
+}
+
+/**
+ * Runs one appealed decision through the appeal review graph on SERV v3: one request, never retried here, because
+ * every call for an appeal is counted by the caller before it is made (C66). The input is checked again before it is
+ * sent, and it is the whole request: the wallet's record, the campaign's numbers and the stored decision, with no
+ * address and nothing an appellant wrote (C59, C65). The reply is handed back unread. Never streams. The request has
+ * a 120 second timeout.
+ *
+ * @throws ZodError when the input is not the graph's input shape, before any request. ServError on a non-2xx status, a
+ * reply in an unexpected shape, or a reply that asks for a tool.
+ */
+export async function reviewViaGraph(input: AppealReviewInput, opts: ServConnection & { graphId: string }): Promise<ReviewReply> {
+  const instructions = JSON.stringify(AppealReviewInput.parse(input));
+  const { reply, requestId } = await postJson(opts, '/responses', { model: opts.graphId, instructions });
+  const body = parseResponsesBody(reply.json, requestId);
+  refuseToolCall(body, requestId);
+  return { requestId, rawText: outputText(body), usage: graphUsage(reply.json) };
 }
 
 /**

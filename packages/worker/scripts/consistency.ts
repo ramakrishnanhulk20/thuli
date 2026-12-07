@@ -167,7 +167,7 @@ function liveServ(): DecideDeps {
   const connection = { baseUrl: env.SERV_BASE_URL, apiKey: env.SERV_API_KEY };
   const rulebook = fs.readFileSync(RULEBOOK_FILE, 'utf8');
   return {
-    viaGraph: (record) => decideViaGraph(record, { ...connection, graphId }),
+    viaGraph: (record, wallet) => decideViaGraph(record, wallet, { ...connection, graphId }),
     viaV2: (record) => decideViaV2(record, rulebook, connection),
     sleep: (ms) => wait(ms),
   };

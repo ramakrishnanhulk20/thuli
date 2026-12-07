@@ -189,7 +189,7 @@ function liveDeps(): DecideDeps {
   }
   const rulebook = fs.readFileSync(RULEBOOK_FILE, 'utf8');
   return {
-    viaGraph: (record) => decideViaGraph(record, { ...connection, graphId }),
+    viaGraph: (record, wallet) => decideViaGraph(record, wallet, { ...connection, graphId }),
     viaV2: (record) => decideViaV2(record, rulebook, connection),
     sleep: (ms) => wait(ms),
   };

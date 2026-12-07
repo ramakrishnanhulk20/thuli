@@ -105,7 +105,8 @@ async function main(): Promise<number> {
       usedOnBase: usedOnBase({ rpcUrl: env.BASE_RPC_URL }),
       ...(chains === undefined ? {} : { chains }),
       serv: {
-        viaGraph: (record: Parameters<typeof decideViaGraph>[0]) => decideViaGraph(record, { ...connection, graphId }),
+        viaGraph: (record: Parameters<typeof decideViaGraph>[0], wallet: Parameters<typeof decideViaGraph>[1]) =>
+          decideViaGraph(record, wallet, { ...connection, graphId }),
         viaV2: (record: Parameters<typeof decideViaV2>[0]) => decideViaV2(record, rulebook, connection),
         sleep: (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)),
       },

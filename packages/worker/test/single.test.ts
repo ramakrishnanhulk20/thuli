@@ -239,7 +239,7 @@ describe('servBudget', () => {
     const record = {} as GraphRecord;
     await budget.deps.viaV2(record);
     await budget.deps.viaV2(record);
-    await expect(budget.deps.viaGraph(record)).rejects.toThrow(SCREEN_CAUSES.spendCap);
+    await expect(budget.deps.viaGraph(record, { facts: PLAIN, settings: DEFAULT_SETTINGS })).rejects.toThrow(SCREEN_CAUSES.spendCap);
     expect(deps.viaV2).toHaveBeenCalledTimes(2);
     expect(deps.viaGraph).not.toHaveBeenCalled();
 

@@ -2,7 +2,7 @@
 // the run log on disk and its resume, and whether the public addresses are in the replay shards; the script checks that
 // against packages/web/public/replay before it writes them.
 import { describe, expect, it, vi } from 'vitest';
-import { DEFAULT_SETTINGS, type GraphRecord, type Outcome, type ReplayRow } from '@thuli/core';
+import { DEFAULT_SETTINGS, type GraphRecord, type Outcome, type ReplayRow, type ScreenedWallet } from '@thuli/core';
 import {
   ceilingViolated,
   ConsistencyFile,
@@ -197,7 +197,7 @@ describe('the spend guard', () => {
     const route = vi.fn(async (_graph: GraphRecord) => reply);
     const guard = spendGuard({ viaGraph: route, viaV2: route, sleep: async () => undefined }, 1);
     await guard.deps.viaV2(record);
-    await expect(guard.deps.viaGraph(record)).rejects.toSatisfy(stoppedBySpendGuard);
+    await expect(guard.deps.viaGraph(record, {} as ScreenedWallet)).rejects.toSatisfy(stoppedBySpendGuard);
     expect(route).toHaveBeenCalledTimes(1);
     expect(guard.calls()).toBe(1);
 

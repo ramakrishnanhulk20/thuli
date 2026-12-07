@@ -12,13 +12,19 @@ import {
   DEFAULT_SETTINGS,
   FUNDER_KEPT_CAUSE,
   GRAPH_G1,
+  GRAPH_SCREEN,
   parseAddress,
+  SCREEN_MISMATCH_CAUSE,
+  SCREEN_OTHER_RECORD_CAUSE,
   toGraphRecord,
+  toScreenInput,
   type Facts,
   type GraphAnswer,
   type GraphRecord,
   type ReplayRow,
+  type ScreenedWallet,
 } from '@thuli/core';
+import { script } from '../../core/test/graphFixtures.ts';
 import { JsonlCache } from '../src/chain/jsonlCache.ts';
 import { HttpError } from '../src/http.ts';
 import {
@@ -154,6 +160,14 @@ describe('decideWallet routes', () => {
     expect(deps.viaGraph).toHaveBeenCalledTimes(1);
     expect(deps.viaV2).toHaveBeenCalledTimes(1);
     expect(deps.sleep).not.toHaveBeenCalled();
+  });
+
+  it('stores which graph answered, and no graph for an answer from v2', async () => {
+    const named = async () => replyWith(FULL_ANSWER, { graphId: GRAPH_SCREEN.graphId });
+    const onGraph = await decideWallet(rowFor(PLAIN), DEFAULT_SETTINGS, stubDeps({ viaGraph: vi.fn(named) }), 'auto');
+    expect(onGraph).toMatchObject({ mode: 'v3', graphId: GRAPH_SCREEN.graphId });
+    const onV2 = await decideWallet(rowFor(PLAIN), DEFAULT_SETTINGS, stubDeps({ viaV2: vi.fn(named) }), 'v2');
+    expect(onV2).toMatchObject({ mode: 'v2', graphId: null });
   });
 
   it('never touches the graph in v2 mode', async () => {
@@ -366,7 +380,8 @@ describe('decideWallet second ask', () => {
   const TOO_LONG: GraphAnswer = { ...FULL_ANSWER, reason: 'Old active wallet funded by an exchange. '.repeat(8) };
   const TOO_LONG_CAUSE = 'the reason was longer than 280 characters';
   const inTurn = (...replies: ServReply[]) => {
-    const route = vi.fn<DecideDeps['viaGraph']>();
+    // One shape for both routes: v2 is handed the record alone, the graph route the wallet as well.
+    const route = vi.fn<(record: GraphRecord, wallet?: ScreenedWallet) => Promise<ServReply>>();
     for (const reply of replies) route.mockResolvedValueOnce(reply);
     return route;
   };
@@ -608,6 +623,72 @@ describe('decideWallet second ask', () => {
     expect(cache.size).toBe(0);
   });
 
+  describe('when the graph and our own code disagree (C62)', () => {
+    const refusedFor = (cause: string) =>
+      replyWith(FULL_ANSWER, { requestId: 'run-graph', answer: null, answerProblem: cause, graphId: GRAPH_SCREEN.graphId });
+
+    it.each([SCREEN_MISMATCH_CAUSE, SCREEN_OTHER_RECORD_CAUSE])(
+      'does not ask the graph again after "%s", and takes the second answer from v2 as a fallback',
+      async (cause) => {
+        const viaGraph = inTurn(refusedFor(cause));
+        const viaV2 = inTurn(replyWith(FULL_ANSWER, { requestId: 'run-v2' }));
+        const record = await decideWallet(rowFor(PLAIN), DEFAULT_SETTINGS, stubDeps({ viaGraph, viaV2 }), 'auto');
+        expect(viaGraph).toHaveBeenCalledTimes(1);
+        expect(viaV2).toHaveBeenCalledTimes(1);
+        expect(record).toMatchObject({
+          mode: 'v2',
+          fallback: true,
+          graphId: null,
+          requestId: 'run-v2',
+          action: 'full',
+          rule: 'A9',
+          accepted: true,
+          cause: null,
+          secondAsk: true,
+          firstCause: cause,
+          usage: { inputTokens: 1800, outputTokens: 120 },
+        });
+      },
+    );
+
+    it('keeps the hold, stored under the graph that was asked, when v2 gives no answer either', async () => {
+      const viaGraph = inTurn(refusedFor(SCREEN_MISMATCH_CAUSE));
+      const viaV2 = vi.fn(async (): Promise<ServReply> => {
+        throw statusError(401);
+      });
+      const record = await decideWallet(rowFor(PLAIN), DEFAULT_SETTINGS, stubDeps({ viaGraph, viaV2 }), 'auto');
+      expect(viaGraph).toHaveBeenCalledTimes(1);
+      expect(record).toMatchObject({
+        mode: 'v3',
+        fallback: false,
+        graphId: GRAPH_SCREEN.graphId,
+        requestId: 'run-graph',
+        action: 'hold',
+        shareBps: 0,
+        rule: 'A1',
+        accepted: false,
+        cause: SCREEN_MISMATCH_CAUSE,
+        secondAsk: true,
+        firstCause: SCREEN_MISMATCH_CAUSE,
+      });
+    });
+
+    it('binds the v2 answer by the same ceiling, so asking elsewhere can never pay more', async () => {
+      const raised: GraphAnswer = { verdict: 'ordinary_user', action: 'full', rule: 'B2', reason: 'The group looks unrelated.', cited_tx_hashes: [] };
+      const viaGraph = inTurn(refusedFor(SCREEN_OTHER_RECORD_CAUSE));
+      const record = await decideWallet(rowFor(NEW_IN_GROUP), DEFAULT_SETTINGS, stubDeps({ viaGraph, viaV2: inTurn(replyWith(raised)) }), 'auto');
+      expect(record).toMatchObject({ mode: 'v2', fallback: true, ceiling: 'partial', action: 'partial', shareBps: 5000, clampedFrom: 'full' });
+    });
+
+    it('holds when the v2 answer is refused too', async () => {
+      const madeUp: GraphAnswer = { ...FULL_ANSWER, cited_tx_hashes: [OTHER_HASH] };
+      const viaGraph = inTurn(refusedFor(SCREEN_MISMATCH_CAUSE));
+      const record = await decideWallet(rowFor(PLAIN), DEFAULT_SETTINGS, stubDeps({ viaGraph, viaV2: inTurn(replyWith(madeUp)) }), 'auto');
+      expect(record).toMatchObject({ mode: 'v2', fallback: true, action: 'hold', shareBps: 0, rule: 'A1', accepted: false, firstCause: SCREEN_MISMATCH_CAUSE });
+      expect(record?.cause).toContain('did not fetch');
+    });
+  });
+
   it('stays on v2 after a fallback, and keeps it marked as one', async () => {
     const viaGraph = vi.fn(async (): Promise<ServReply> => {
       throw statusError(400);
@@ -754,6 +835,56 @@ describe('recheckStoredReply', () => {
     for (const rulebook of [1, 2] as const) expect(recheckStoredReply(stored, row, DEFAULT_SETTINGS, rulebook)).toBeNull();
   });
 
+  describe('on a record from thuli-screen', () => {
+    const YOUNG: Facts = { ...PLAIN, walletAgeDays: 12, txCountAtSnapshot: 3 };
+    type Checks = Record<string, unknown>;
+    // The graph's two code steps, run here as SERV runs them, on a wallet no model step touches. The stand-in then
+    // reads the answer the way the real client does, with thuli-screen's own translation.
+    const viaScreen = async (facts: Facts): Promise<DecideDeps['viaGraph']> => {
+      const fixedChecks = await script<(input: unknown) => { result: Checks }>('screen', 'fixed-checks.mjs');
+      const finalChecks = await script<(input: unknown) => unknown>('screen', 'final-checks.mjs');
+      const { result } = fixedChecks(toScreenInput(facts, DEFAULT_SETTINGS));
+      const rawText = JSON.stringify(finalChecks({ checks: result, evidence_tx_hashes: facts.evidenceTxs }));
+      return async (record: GraphRecord, wallet: ScreenedWallet): Promise<ServReply> => {
+        const translated = GRAPH_SCREEN.toAnswer(rawText, record, wallet);
+        return {
+          requestId: 'run-screen',
+          rawText,
+          answer: translated.ok ? translated.answer : null,
+          answerProblem: translated.ok ? null : translated.cause,
+          usage: null,
+          graphId: GRAPH_SCREEN.graphId,
+        };
+      };
+    };
+    const storedFor = async (row: ReplayRow) =>
+      (await decideWallet(row, DEFAULT_SETTINGS, stubDeps({ viaGraph: await viaScreen(row.facts) }), 'auto')) as DecisionRecord;
+
+    it('reads the stored reply with the translation of the graph the record names', async () => {
+      const row = rowFor(YOUNG);
+      const stored = await storedFor(row);
+      expect(stored).toMatchObject({ mode: 'v3', graphId: GRAPH_SCREEN.graphId, action: 'partial', rule: 'A8', accepted: true });
+      expect(hasReplyToRecheck(stored)).toBe(true);
+      expect(recheckStoredReply(stored, row, DEFAULT_SETTINGS, 2)).toEqual(stored);
+    });
+
+    it('holds the same reply when the record names no graph, because g1 cannot read it', async () => {
+      const row = rowFor(YOUNG);
+      const stored = await storedFor(row);
+      expect(recheckStoredReply({ ...stored, graphId: null }, row, DEFAULT_SETTINGS, 2)).toMatchObject({
+        action: 'hold',
+        rule: 'A1',
+        accepted: false,
+      });
+    });
+
+    it('has nothing to check when the record names a graph Thuli has no translation for', async () => {
+      const row = rowFor(YOUNG);
+      const stored = await storedFor(row);
+      expect(recheckStoredReply({ ...stored, graphId: 'gr_0000000000000000' }, row, DEFAULT_SETTINGS, 2)).toBeNull();
+    });
+  });
+
   it('refuses a row that no longer fits the record, or belongs to another wallet, before reading the reply', async () => {
     const row = rowFor(OWN_LINK);
     const stored = (await decideWallet(row, DEFAULT_SETTINGS, stubDeps({ viaGraph: g1Reply(G1_HOLD) }), 'auto')) as DecisionRecord;
@@ -885,6 +1016,58 @@ describe('runDecisions', () => {
   });
 });
 
+describe('the real client on thuli-screen', () => {
+  const connection = { baseUrl: 'https://serv.test/v1', apiKey: 'test-key' };
+  type Checks = Record<string, unknown>;
+  // Stands in for SERV on the path no model touches: runs the graph's two code steps on whatever input the client sent.
+  const serveCodeSteps = async (answerFor?: Facts) => {
+    const fixedChecks = await script<(input: unknown) => { result: Checks }>('screen', 'fixed-checks.mjs');
+    const finalChecks = await script<(input: unknown) => unknown>('screen', 'final-checks.mjs');
+    const fetched = vi.fn(async (_url: string, init: { body: string }) => {
+      const sent = JSON.parse(init.body) as { model: string; instructions: string };
+      const input = answerFor === undefined ? JSON.parse(sent.instructions) : toScreenInput(answerFor, DEFAULT_SETTINGS);
+      const { result } = fixedChecks(input);
+      const answer = finalChecks({ checks: result, evidence_tx_hashes: (input as { record: { evidence_tx_hashes: string[] } }).record.evidence_tx_hashes });
+      return new Response(JSON.stringify({ id: 'resp_1', output: [], output_text: JSON.stringify(answer) }), { status: 200 });
+    });
+    vi.stubGlobal('fetch', fetched);
+    return fetched;
+  };
+  const deps = (viaV2 = vi.fn(async (_record: GraphRecord) => replyWith(BURST_ANSWER))) =>
+    stubDeps({
+      viaGraph: vi.fn((record: GraphRecord, wallet: ScreenedWallet) =>
+        decideViaGraph(record, wallet, { ...connection, graphId: GRAPH_SCREEN.graphId }),
+      ),
+      viaV2,
+    });
+
+  it('sends the whole wallet and the campaign numbers to the graph named, and stores that graph', async () => {
+    const fetched = await serveCodeSteps();
+    const record = await decideWallet(rowFor(PLAIN), DEFAULT_SETTINGS, deps(), 'auto');
+    const sent = JSON.parse(fetched.mock.calls[0]?.[1].body ?? '') as { model: string; instructions: string };
+    expect(sent.model).toBe(GRAPH_SCREEN.graphId);
+    expect(JSON.parse(sent.instructions)).toEqual(toScreenInput(PLAIN, DEFAULT_SETTINGS));
+    expect(record).toMatchObject({ mode: 'v3', fallback: false, graphId: GRAPH_SCREEN.graphId, action: 'full', rule: 'A9', accepted: true });
+  });
+
+  it('carries a burst wallet on the graph, where g1 had to hand it to v2', async () => {
+    await serveCodeSteps();
+    const stubs = deps();
+    const record = await decideWallet(rowFor(BURST), DEFAULT_SETTINGS, stubs, 'auto');
+    expect(stubs.viaV2).not.toHaveBeenCalled();
+    expect(record).toMatchObject({ mode: 'v3', graphId: GRAPH_SCREEN.graphId, action: 'partial', rule: 'A8', accepted: true, secondAsk: false });
+  });
+
+  it('refuses an answer worked out for another wallet, asks v2 once, and never asks the graph again (C62)', async () => {
+    const fetched = await serveCodeSteps({ ...PLAIN, walletAgeDays: 401 });
+    const viaV2 = vi.fn(async (_record: GraphRecord) => replyWith(FULL_ANSWER, { requestId: 'run-v2' }));
+    const record = await decideWallet(rowFor(PLAIN), DEFAULT_SETTINGS, deps(viaV2), 'auto');
+    expect(fetched).toHaveBeenCalledTimes(1);
+    expect(viaV2).toHaveBeenCalledTimes(1);
+    expect(record).toMatchObject({ mode: 'v2', fallback: true, graphId: null, secondAsk: true, firstCause: SCREEN_OTHER_RECORD_CAUSE });
+  });
+});
+
 describe('usage on a SERV reply', () => {
   const connection = { baseUrl: 'https://serv.test/v1', apiKey: 'test-key' };
   const record = toGraphRecord(PLAIN, computeStart(PLAIN, DEFAULT_SETTINGS));
@@ -895,7 +1078,7 @@ describe('usage on a SERV reply', () => {
   };
   const chatBody = { choices: [{ message: { content: JSON.stringify(FULL_ANSWER) } }] };
   const serve = (body: unknown) => vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(body), { status: 200 })));
-  const viaGraph = () => decideViaGraph(record, { ...connection, graphId: GRAPH_G1.graphId });
+  const viaGraph = () => decideViaGraph(record, { facts: PLAIN, settings: DEFAULT_SETTINGS }, { ...connection, graphId: GRAPH_G1.graphId });
   const viaV2 = () => decideViaV2(record, 'the rulebook', connection);
 
   it('reads input and output tokens from a graph reply', async () => {

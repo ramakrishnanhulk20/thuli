@@ -8,9 +8,12 @@ import {
   FUNDER_KEPT_CAUSE,
   GRAPH_G1,
   GraphVersionError,
+  graphVersion,
   holdForReview,
   OutcomeSchema,
   ruleFor,
+  SCREEN_MISMATCH_CAUSE,
+  SCREEN_OTHER_RECORD_CAUSE,
   Start,
   toGraphRecord,
   validateDecision,
@@ -19,6 +22,7 @@ import {
   type GraphRecord,
   type ReplayRow,
   type RulebookVersion,
+  type ScreenedWallet,
   type Settings,
 } from '@thuli/core';
 import type { JsonlCache } from '../chain/jsonlCache.ts';
@@ -43,6 +47,8 @@ export const DecisionRecord = z.strictObject({
   mode: z.enum(['v3', 'v2']),
   /** True only when a graph call failed and v2 served instead. A burst wallet sent to v2 by design is not a fallback. */
   fallback: z.boolean(),
+  /** The graph whose reply this record holds. Absent on records stored before there was a second graph: those are g1's. */
+  graphId: z.string().nullable().optional(),
   start: Start,
   ceiling: OutcomeSchema,
   requestId: z.string().nullable(),
@@ -67,7 +73,7 @@ export const DecisionRecord = z.strictObject({
 export type DecisionRecord = z.infer<typeof DecisionRecord>;
 
 export interface DecideDeps {
-  viaGraph(record: GraphRecord): Promise<ServReply>;
+  viaGraph(record: GraphRecord, wallet: ScreenedWallet): Promise<ServReply>;
   viaV2(record: GraphRecord): Promise<ServReply>;
   sleep(ms: number): Promise<void>;
 }
@@ -125,10 +131,15 @@ async function askV2(record: GraphRecord, deps: DecideDeps, fallback: boolean): 
   }
 }
 
-async function askServ(record: GraphRecord, deps: DecideDeps, mode: 'auto' | 'v2'): Promise<Served | null> {
+async function askServ(
+  record: GraphRecord,
+  wallet: ScreenedWallet,
+  deps: DecideDeps,
+  mode: 'auto' | 'v2',
+): Promise<Served | null> {
   if (mode === 'v2') return askV2(record, deps, false);
   try {
-    return { reply: await withRetries(() => deps.viaGraph(record), deps.sleep), mode: 'v3', fallback: false };
+    return { reply: await withRetries(() => deps.viaGraph(record, wallet), deps.sleep), mode: 'v3', fallback: false };
   } catch (error) {
     if (error instanceof GraphVersionError) return askV2(record, deps, false);
     if (error instanceof ServError) return askV2(record, deps, true);
@@ -137,11 +148,17 @@ async function askServ(record: GraphRecord, deps: DecideDeps, mode: 'auto' | 'v2
 }
 
 // v2 is not the graph: asked to second-guess a graph answer it judged old active wallets as farms. Staying on the route
-// keeps the judgement and only re-rolls the wording. g1 already accepted this record, so GraphVersionError cannot occur.
-async function askSameRoute(record: GraphRecord, deps: DecideDeps, first: Served): Promise<Served | null> {
+// keeps the judgement and only re-rolls the wording. The graph already accepted this record, so GraphVersionError
+// cannot occur.
+async function askSameRoute(
+  record: GraphRecord,
+  wallet: ScreenedWallet,
+  deps: DecideDeps,
+  first: Served,
+): Promise<Served | null> {
   if (first.mode === 'v2') return askV2(record, deps, first.fallback);
   try {
-    return { reply: await withRetries(() => deps.viaGraph(record), deps.sleep), mode: 'v3', fallback: false };
+    return { reply: await withRetries(() => deps.viaGraph(record, wallet), deps.sleep), mode: 'v3', fallback: false };
   } catch (error) {
     if (error instanceof ServError) return null;
     throw error;
@@ -178,8 +195,24 @@ function addUsage(first: ServReply['usage'], second: ServReply['usage']): ServRe
 /** How a reply was asked for. A recheck of a stored reply keeps all of this as it was stored. */
 type Asked = Pick<
   DecisionRecord,
-  'wallet' | 'mode' | 'fallback' | 'start' | 'ceiling' | 'requestId' | 'rawText' | 'usage' | 'secondAsk' | 'firstCause'
+  | 'wallet'
+  | 'mode'
+  | 'fallback'
+  | 'graphId'
+  | 'start'
+  | 'ceiling'
+  | 'requestId'
+  | 'rawText'
+  | 'usage'
+  | 'secondAsk'
+  | 'firstCause'
 >;
+
+// The graph's code and Thuli's own disagreed on this wallet, or the graph answered for another record. Code that
+// disagreed once will disagree again and every ask is paid for, so that graph is not asked a second time (C62).
+function graphDisagreed(cause: string | undefined): boolean {
+  return cause === SCREEN_MISMATCH_CAUSE || cause === SCREEN_OTHER_RECORD_CAUSE;
+}
 
 function toRecord(asked: Asked, { answer, result }: Pick<Checked, 'answer' | 'result'>): DecisionRecord {
   return DecisionRecord.parse({
@@ -199,11 +232,14 @@ function toRecord(asked: Asked, { answer, result }: Pick<Checked, 'answer' | 're
 }
 
 /**
- * Sends one wallet through SERV and checks the answer with the code's rules. A burst wallet goes to v2 because graph g1
- * has no field for a burst; a graph call that fails after its retries also goes to v2, marked as a fallback.
+ * Sends one wallet through SERV and checks the answer with the code's rules. A wallet whose record the graph cannot
+ * carry goes to v2 (g1 has no field for a burst or a traced funder; thuli-screen carries every record), and a graph
+ * call that fails after its retries also goes to v2, marked as a fallback.
  *
  * An answer the checks refuse gets one second ask, so a wallet is not held only because the model wrote a reason too
- * long. A second ask re-rolls the wording, it is not a second opinion, so it never changes route. The second answer
+ * long. A second ask re-rolls the wording, it is not a second opinion, so it stays on its route. The one exception is
+ * an answer refused because the graph's own code step disagreed with Thuli's or answered for another record: that
+ * graph is not asked again, and the second ask goes to v2, marked as a fallback (C62). The second answer
  * takes the same checks with the same ceiling, so asking again can never pay more than the first ask could (C12, C13).
  * If it is refused too, that refusal stands, and if the call fails the first hold stands (C11). A reply the code
  * replaced with its own start, on a burst or a funder alone, is not asked again, because that outcome is the code's.
@@ -228,14 +264,19 @@ export async function decideWallet(
   }
 
   const record = toGraphRecord(row.facts, start);
-  const served = await askServ(record, deps, mode);
+  const wallet: ScreenedWallet = { facts: row.facts, settings };
+  const served = await askServ(record, wallet, deps, mode);
   if (served === null) return null;
 
   const context: DecisionContext = { facts: row.facts, settings, ceiling, start, toolTxs: [], paidHopsMade: 0 };
   const first = checkAnswer(served, context, record);
   const replaced = first.result.cause === BURST_KEPT_CAUSE || first.result.cause === FUNDER_KEPT_CAUSE;
   const askAgain = !first.result.accepted && !replaced;
-  const secondServed = askAgain ? await askSameRoute(record, deps, served) : null;
+  const secondServed = !askAgain
+    ? null
+    : graphDisagreed(first.result.cause)
+      ? await askV2(record, deps, true)
+      : await askSameRoute(record, wallet, deps, served);
   const { answer, result, served: kept } = secondServed === null ? first : checkAnswer(secondServed, context, record);
   const { reply } = kept;
 
@@ -244,6 +285,7 @@ export async function decideWallet(
       wallet: row.wallet,
       mode: kept.mode,
       fallback: kept.fallback,
+      graphId: kept.mode === 'v3' ? (reply.graphId ?? null) : null,
       start,
       ceiling,
       requestId: reply.requestId,
@@ -266,11 +308,13 @@ export function hasReplyToRecheck(record: DecisionRecord): boolean {
 
 /**
  * Checks a stored record's own model reply again, on today's row and under the given rulebook, with no call. The reply
- * takes the parse and checks a live answer takes on the record's route: graph g1's translation for v3, the only graph
- * Thuli has one for, and the reply text itself for v2. How it was asked for (route, fallback, request id, usage and the
- * second-ask marks) stays as stored. The result is bound by the same checks and ceiling as a live answer (C12, C13).
+ * takes the parse and checks a live answer takes on the record's route: for v3 the translation of the graph the record
+ * names (g1 when it names none), and the reply text itself for v2. How it was asked for (route, graph, fallback,
+ * request id, usage and the second-ask marks) stays as stored. The result is bound by the same checks and ceiling as a
+ * live answer (C12, C13).
  *
- * Returns null when there is no reply to check (hasReplyToRecheck), and the caller keeps that record, which holds (C11).
+ * Returns null when there is no reply to check (hasReplyToRecheck) or the record names a graph Thuli has no
+ * translation for, and the caller keeps that record, which holds (C11).
  *
  * @throws RangeError when the row is another wallet's.
  * @throws Error STALE_ROWS when the record's start or ceiling no longer match the row's facts, whatever the record holds.
@@ -290,7 +334,10 @@ export function recheckStoredReply(
   if (!hasReplyToRecheck(record)) return null;
 
   const graphRecord = toGraphRecord(row.facts, start);
-  const translated = record.mode === 'v3' ? GRAPH_G1.toAnswer(record.rawText, graphRecord) : null;
+  // A record stored before there was a second graph names none, and is g1's.
+  const version = record.mode === 'v3' ? graphVersion(record.graphId ?? GRAPH_G1.graphId) : null;
+  if (version === undefined) return null;
+  const translated = version === null ? null : version.toAnswer(record.rawText, graphRecord, { facts: row.facts, settings });
   const reply: ServReply = {
     requestId: record.requestId,
     rawText: record.rawText,
@@ -300,8 +347,8 @@ export function recheckStoredReply(
   };
   const context: DecisionContext = { facts: row.facts, settings, ceiling, start, toolTxs: [], paidHopsMade: 0, rulebook };
   const checked = checkAnswer({ reply, mode: record.mode, fallback: record.fallback }, context, graphRecord);
-  const { wallet, mode, fallback, requestId, rawText, usage, secondAsk, firstCause } = record;
-  return toRecord({ wallet, mode, fallback, start, ceiling, requestId, rawText, usage, secondAsk, firstCause }, checked);
+  const { wallet, mode, fallback, graphId, requestId, rawText, usage, secondAsk, firstCause } = record;
+  return toRecord({ wallet, mode, fallback, graphId, start, ceiling, requestId, rawText, usage, secondAsk, firstCause }, checked);
 }
 
 function timeLeft(ms: number): string {

@@ -363,10 +363,12 @@ export async function rehearse(sources: RehearsalSources): Promise<number> {
     }
 
     let servCalls = 0;
-    const counted = (route: DecideDeps['viaGraph']): DecideDeps['viaGraph'] => (record) => {
-      servCalls += 1;
-      return route(record);
-    };
+    const counted =
+      <Args extends unknown[]>(route: (...args: Args) => Promise<ServReply>) =>
+      (...args: Args): Promise<ServReply> => {
+        servCalls += 1;
+        return route(...args);
+      };
     const deps: WorkerDeps = {
       db,
       facts: async (asker) => {
@@ -898,7 +900,7 @@ async function main(): Promise<number> {
     readFacts: factsAtFinalizedBlock({ rpcUrl: env.ETH_RPC_URL, blockscoutApi: env.BLOCKSCOUT_ETH_API }),
     readAccount: accountStateAtFinalizedBlock({ rpcUrl: env.ETH_RPC_URL }),
     serv: {
-      viaGraph: (record) => decideViaGraph(record, { ...connection, graphId }),
+      viaGraph: (record, wallet) => decideViaGraph(record, wallet, { ...connection, graphId }),
       viaV2: (record) => decideViaV2(record, rulebook, connection),
       sleep: (ms) => wait(ms),
     },

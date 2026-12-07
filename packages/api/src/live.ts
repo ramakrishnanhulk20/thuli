@@ -42,7 +42,8 @@ export function liveScreen(
     ...(workerEnv.BLOCKSCOUT_API_KEY === undefined ? {} : { apiKey: workerEnv.BLOCKSCOUT_API_KEY }),
   });
   const decide = {
-    viaGraph: (record: Parameters<typeof decideViaGraph>[0]) => decideViaGraph(record, { ...connection, graphId }),
+    viaGraph: (record: Parameters<typeof decideViaGraph>[0], wallet: Parameters<typeof decideViaGraph>[1]) =>
+      decideViaGraph(record, wallet, { ...connection, graphId }),
     viaV2: (record: Parameters<typeof decideViaV2>[0]) => decideViaV2(record, text, connection),
     sleep: (ms: number) => wait(ms),
   };

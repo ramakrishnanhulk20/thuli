@@ -146,7 +146,7 @@ function liveDeps(mode: 'auto' | 'v2'): DecideDeps {
   }
   const rulebook = fs.readFileSync(RULEBOOK_FILE, 'utf8');
   return {
-    viaGraph: (record) => decideViaGraph(record, { ...connection, graphId: graphId as string }),
+    viaGraph: (record, wallet) => decideViaGraph(record, wallet, { ...connection, graphId: graphId as string }),
     viaV2: (record) => decideViaV2(record, rulebook, connection),
     sleep: (ms) => wait(ms),
   };

@@ -97,7 +97,7 @@ async function main(): Promise<number> {
   try {
     reply =
       mode === 'v3'
-        ? await decideViaGraph(record, { ...connection, graphId: env.SERV_GRAPH_ID as string })
+        ? await decideViaGraph(record, { facts, settings: DEFAULT_SETTINGS }, { ...connection, graphId: env.SERV_GRAPH_ID as string })
         : await decideViaV2(record, await readFile(RULEBOOK_PATH, 'utf8'), connection);
   } catch (error) {
     if (!(error instanceof ServError)) throw error;

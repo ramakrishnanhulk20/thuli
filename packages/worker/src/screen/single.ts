@@ -102,7 +102,7 @@ export function servBudget(deps: DecideDeps, maxCalls: number): ServBudget {
   };
   return {
     deps: {
-      viaGraph: (record) => spend(() => deps.viaGraph(record)),
+      viaGraph: (record, wallet) => spend(() => deps.viaGraph(record, wallet)),
       viaV2: (record) => spend(() => deps.viaV2(record)),
       sleep: async (ms) => {
         if (stopped !== null) throw new ScreenStopped(stopped);
