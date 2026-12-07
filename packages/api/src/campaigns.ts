@@ -9,6 +9,7 @@ import {
   checkAppeal,
   checkAsk,
   isPlainText,
+  MAX_REASON_CHARS,
   parseAddress,
   proofFor,
   type Address,
@@ -63,6 +64,7 @@ import {
   QueuedBody,
   UndecidedBody,
   type AppealJson,
+  type AppealReviewJson,
   type AskJson,
 } from './schema.ts';
 import { failureCode } from './stores.ts';
@@ -220,6 +222,26 @@ function askJson(ask: PublicAsk): AskJson {
   };
 }
 
+const showable = (text: string) => text.length > 0 && text.length <= MAX_REASON_CHARS && isPlainText(text);
+
+/**
+ * The public review, field by field. Its two texts are model text, checked once more on the way out: a reason that
+ * fails takes the whole review with it, since advice with no reason says nothing, and a gap that fails leaves as null
+ * (C13, C34).
+ */
+function reviewJson(review: PublicAppeal['review']): AppealReviewJson | null {
+  if (review === null || !showable(review.reason)) return null;
+  return {
+    advice: review.advice,
+    reason: review.reason,
+    kind: review.kind,
+    secondAction: review.secondAction,
+    reasonBacked: review.reasonBacked,
+    gap: review.gap !== null && showable(review.gap) ? review.gap : null,
+    reviewedAt: review.reviewedAt.toISOString(),
+  };
+}
+
 /**
  * The public appeal, field by field. reppoNote is another service's model text, so it leaves only when it passes core's
  * plain-text rule and fits 280 characters; otherwise it leaves as null rather than failing the answer (C13, C34).
@@ -236,6 +258,7 @@ function appealJson(appeal: PublicAppeal): AppealJson {
     outcome: appeal.outcome,
     newAction: appeal.newAction,
     settledAt: appeal.settledAt === null ? null : appeal.settledAt.toISOString(),
+    review: reviewJson(appeal.review),
   };
 }
 

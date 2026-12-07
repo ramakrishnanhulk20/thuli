@@ -50,6 +50,24 @@ export type ScreenedChain = 'ethereum' | 'base';
 
 export type AppealRoute = 'ship' | 'review' | 'block';
 
+/**
+ * The second look Thuli's appeal review graph took at an appealed decision: advice for the campaign's owner, never an
+ * action anything applies. The reason and the gap are model text of at most 280 plain characters each.
+ */
+export interface AppealReviewView {
+  advice: 'reverse' | 'uphold' | 'unclear';
+  reason: string;
+  /** How the appealed decision was made: set by a fixed check, judged by a model, held because a screening failed, or not one the rules give. */
+  kind: 'fixed_by_code' | 'judged' | 'held_on_doubt' | 'inconsistent';
+  /** What a second judge gave the same facts, or null when no judge ran or it could not tell. */
+  secondAction: 'full' | 'partial' | 'hold' | 'exclude' | null;
+  /** Whether the reason the wallet was shown says only what its record shows, or null when that was not looked at. */
+  reasonBacked: boolean | null;
+  /** What the shown reason says that the record does not, when something was found. */
+  gap: string | null;
+  reviewedAt: string;
+}
+
 /** The public view of an appeal. It never holds the appellant's words: those go to the campaign's owner alone. */
 export interface AppealView {
   filedAt: string;
@@ -62,6 +80,8 @@ export interface AppealView {
   outcome: 'open' | 'reversed' | 'upheld';
   newAction: 'full' | 'partial' | null;
   settledAt: string | null;
+  /** Null until a review with advice has been kept for this appeal. */
+  review: AppealReviewView | null;
 }
 
 export interface AppealCounts {
@@ -109,6 +129,9 @@ const LIST_STATUSES: readonly string[] = ['built', 'sending', 'posted', 'active'
 const APPEAL_CHECKS: readonly string[] = ['queued', 'checking', 'checked', 'unchecked'];
 const APPEAL_ROUTES: readonly string[] = ['ship', 'review', 'block'];
 const APPEAL_OUTCOMES: readonly string[] = ['open', 'reversed', 'upheld'];
+const REVIEW_ADVICE: readonly string[] = ['reverse', 'uphold', 'unclear'];
+const REVIEW_KINDS: readonly string[] = ['fixed_by_code', 'judged', 'held_on_doubt', 'inconsistent'];
+const REVIEW_ACTIONS: readonly string[] = ['full', 'partial', 'hold', 'exclude'];
 const AMOUNT = /^[0-9]+$/;
 const HASH = /^0x[0-9a-f]{64}$/;
 
@@ -138,6 +161,24 @@ function isListVersion(value: unknown): value is ListVersion {
 
 const isNote = (value: unknown): value is string => isText(value) && value.length <= 280 && isPlainWords(value);
 
+// Model text shown to a visitor: never empty, and held to the same bound and plain-words rule as an outside note.
+const isShownText = (value: unknown): value is string => isNote(value) && value.length > 0;
+
+export function isAppealReviewView(value: unknown): value is AppealReviewView {
+  return (
+    isRecord(value) &&
+    isText(value.advice) &&
+    REVIEW_ADVICE.includes(value.advice) &&
+    isShownText(value.reason) &&
+    isText(value.kind) &&
+    REVIEW_KINDS.includes(value.kind) &&
+    (value.secondAction === null || (isText(value.secondAction) && REVIEW_ACTIONS.includes(value.secondAction))) &&
+    (value.reasonBacked === null || typeof value.reasonBacked === 'boolean') &&
+    orNull(value.gap, isShownText) &&
+    isTime(value.reviewedAt)
+  );
+}
+
 export function isAppealView(value: unknown): value is AppealView {
   return (
     isRecord(value) &&
@@ -151,7 +192,8 @@ export function isAppealView(value: unknown): value is AppealView {
     isText(value.outcome) &&
     APPEAL_OUTCOMES.includes(value.outcome) &&
     (value.newAction === null || value.newAction === 'full' || value.newAction === 'partial') &&
-    orNull(value.settledAt, isTime)
+    orNull(value.settledAt, isTime) &&
+    orNull(value.review, isAppealReviewView)
   );
 }
 

@@ -1056,6 +1056,7 @@ describe('campaign routes', () => {
       outcome: 'open',
       newAction: null,
       settledAt: null,
+      review: null,
     });
     expect(AskView.parse(JSON.parse((await send(`${asks()}/${walletOf(1)}`)).text)).ask.appeal).toBeNull();
     const page = BoardPage.parse(JSON.parse((await send(`${CAMPAIGNS_PATH}/${CAMPAIGN}/board`)).text));
@@ -1068,6 +1069,36 @@ describe('campaign routes', () => {
     // A note from the other service is model text: one that is not plain text never leaves, even if it was stored.
     await db.query("UPDATE appeals SET reppo_note = '<img src=x onerror=alert(1)>' WHERE wallet = $1", [walletOf(0)]);
     expect(AskView.parse(JSON.parse((await send(`${asks()}/${walletOf(0)}`)).text)).ask.appeal?.reppoNote).toBeNull();
+  });
+
+  it('C17, C34, C40: a kept appeal review shows as advice on every public view, without its run id, and never with a text that is not plain', async () => {
+    await createCampaign(db, terms());
+    expect(await decided(0, 'hold')).toEqual({ slot: null });
+    const filed = await signedAppeal(0);
+    expect(await addAppeal(db, { ...filed, campaignId: CAMPAIGN, textHash: appealTextHash(filed.text) }, NOW)).toBe('queued');
+    const reason = 'Two wallets sharing one funder is common for a family, and neither swept to a collector.';
+    const gap = 'The reason names a sweep the record does not show.';
+    await db.query(
+      `UPDATE appeals SET review_tries = 1, review_advice = 'reverse', review_reason = $2, review_kind = 'judged', review_second_action = 'partial',
+              review_reason_backed = false, review_gap = $3, review_request_id = 'run-marker-77', reviewed_at = $4::timestamptz
+        WHERE wallet = $1`,
+      [walletOf(0), reason, gap, NOW.toISOString()],
+    );
+    const send = campaignApp();
+    const review = { advice: 'reverse', reason, kind: 'judged', secondAction: 'partial', reasonBacked: false, gap, reviewedAt: NOW.toISOString() };
+    const replies = [await send(`${asks()}/${walletOf(0)}`), await send(`${CAMPAIGNS_PATH}/${CAMPAIGN}/board`), await send(appeals(), post(filed), '198.51.100.176')];
+    expect(replies.map((reply) => reply.status)).toEqual([200, 200, 200]);
+    expect(AskView.parse(JSON.parse(replies[0]?.text ?? '')).ask.appeal?.review).toEqual(review);
+    expect(BoardPage.parse(JSON.parse(replies[1]?.text ?? '')).asks[0]?.appeal?.review).toEqual(review);
+    expect(ExistsAppealBody.parse(JSON.parse(replies[2]?.text ?? '')).appeal.review).toEqual(review);
+    for (const reply of replies) expect(reply.text).not.toMatch(/run-marker-77|requestId|reviewTries|reviewNote/);
+    // Advice only: the ask is still the hold it was, and the appeal is still open for the owner.
+    expect(AskView.parse(JSON.parse(replies[0]?.text ?? '')).ask).toMatchObject({ action: 'hold', appeal: { outcome: 'open', newAction: null } });
+    // Model text is checked again on the way out. A gap that is not plain leaves as null; a reason that is not takes the review with it.
+    await db.query("UPDATE appeals SET review_gap = '<img src=x onerror=alert(1)>' WHERE wallet = $1", [walletOf(0)]);
+    expect(AskView.parse(JSON.parse((await send(`${asks()}/${walletOf(0)}`)).text)).ask.appeal?.review).toEqual({ ...review, gap: null });
+    await db.query("UPDATE appeals SET review_reason = 'See https://example.com for more' WHERE wallet = $1", [walletOf(0)]);
+    expect(AskView.parse(JSON.parse((await send(`${asks()}/${walletOf(0)}`)).text)).ask.appeal?.review).toBeNull();
   });
 
   it('C23, C34, C40: a checked appeal whose route Thuli does not know passes every public view with reppoRoute null', async () => {

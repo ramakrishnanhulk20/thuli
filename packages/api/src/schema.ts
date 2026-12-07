@@ -213,9 +213,25 @@ const FactsJson = z.strictObject({
 });
 
 /**
+ * The appeal review as anyone may see it: advice for the campaign's owner from Thuli's second SERV graph, never an
+ * action anything applies (C17). reason and gap are model text, held to the plain-text rule and 280 characters (C34).
+ * It has no field for SERV's run id, the number of calls made or why a review ended without advice (C40).
+ */
+export const AppealReviewJson = z.strictObject({
+  advice: z.enum(['reverse', 'uphold', 'unclear']),
+  reason: plainText(280),
+  kind: z.enum(['fixed_by_code', 'judged', 'held_on_doubt', 'inconsistent']),
+  secondAction: z.enum(['full', 'partial', 'hold', 'exclude']).nullable(),
+  reasonBacked: z.boolean().nullable(),
+  gap: plainText(280).nullable(),
+  reviewedAt: z.iso.datetime(),
+});
+export type AppealReviewJson = z.infer<typeof AppealReviewJson>;
+
+/**
  * One appeal as anyone may see it: the store's public view, with times as ISO 8601 text. It has no field for the
  * appeal's text, its hash, its signature or the owner's note (C40). reppoNote is another service's model text, held to
- * the plain-text rule and 280 characters (C34).
+ * the plain-text rule and 280 characters (C34). review is null until a review with advice has been kept.
  */
 export const AppealJson = z.strictObject({
   filedAt: z.iso.datetime(),
@@ -227,6 +243,7 @@ export const AppealJson = z.strictObject({
   outcome: z.enum(['open', 'reversed', 'upheld']),
   newAction: z.enum(['full', 'partial']).nullable(),
   settledAt: z.iso.datetime().nullable(),
+  review: AppealReviewJson.nullable(),
 });
 export type AppealJson = z.infer<typeof AppealJson>;
 

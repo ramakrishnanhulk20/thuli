@@ -168,9 +168,22 @@ export function buildFixtures({ wallet, now = Date.now() }: FixtureOptions) {
       outcome: 'open',
       newAction: null,
       settledAt: null,
+      review: null,
       ...overrides,
     };
   };
+
+  /** A kept appeal review as the routes send it: advice for the owner, with the texts the graph wrote. */
+  const review = (overrides: Record<string, unknown> = {}) => ({
+    advice: 'reverse',
+    reason: 'Two wallets sharing one funder is common for a family, and neither swept to a collector.',
+    kind: 'judged',
+    secondAction: 'partial',
+    reasonBacked: false,
+    gap: 'The reason names a sweep the record does not show.',
+    reviewedAt: isoAt(now - 60_000),
+    ...overrides,
+  });
 
   /** An ask as the routes send it once it has been appealed. */
   const withAppeal = <T extends object>(source: T, view: ReturnType<typeof appeal>) => ({ ...source, appeal: view });
@@ -197,5 +210,5 @@ export function buildFixtures({ wallet, now = Date.now() }: FixtureOptions) {
   /** What the ask route answers with when the wallet has sent no transaction and holds nothing: nothing is stored. */
   const neverUsed = { neverUsed: true };
 
-  return { campaignId: CAMPAIGN_ID, campaign, lists, ask, appeal, withAppeal, ticket, board, neverUsed, askView: (a: ReturnType<typeof ask>, t?: ReturnType<typeof ticket>) => (t === undefined ? { ask: a } : { ask: a, ticket: t }) };
+  return { campaignId: CAMPAIGN_ID, campaign, lists, ask, appeal, review, withAppeal, ticket, board, neverUsed, askView: (a: ReturnType<typeof ask>, t?: ReturnType<typeof ticket>) => (t === undefined ? { ask: a } : { ask: a, ticket: t }) };
 }

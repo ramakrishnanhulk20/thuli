@@ -1092,11 +1092,35 @@ describe('the appeal shapes the guards read', () => {
       ['a check id that is not text', { ...base, reppoEvalId: 12 }],
     ];
     for (const [name, appeal] of damaged) expect(isAskJson(askWith(appeal)), name).toBe(false);
-    for (const key of ['filedAt', 'checkStatus', 'reppoRoute', 'reppoNote', 'reppoEvalId', 'checkedAt', 'outcome', 'newAction', 'settledAt']) {
+    for (const key of ['filedAt', 'checkStatus', 'reppoRoute', 'reppoNote', 'reppoEvalId', 'checkedAt', 'outcome', 'newAction', 'settledAt', 'review']) {
       const { [key]: _gone, ...rest } = base;
       expect(isAskJson(askWith(rest)), `missing ${key}`).toBe(false);
     }
     expect(isAskJson(askWith('open'))).toBe(false);
+  });
+
+  it('accept an appeal that carries a review, and refuse a review that is not in the shape of the contract', () => {
+    const reviewed = (review: Record<string, unknown>) => askWith(fx.appeal('block', { review }));
+    expect(isAskJson(reviewed(fx.review()))).toBe(true);
+    expect(isAskJson(reviewed(fx.review({ advice: 'uphold', kind: 'fixed_by_code', secondAction: null, reasonBacked: true, gap: null })))).toBe(true);
+    expect(isAskJson(reviewed(fx.review({ reasonBacked: null })))).toBe(true);
+    expect(AppealJson.safeParse(fx.appeal('block', { review: fx.review() })).success).toBe(true);
+    const damaged: [string, Record<string, unknown>][] = [
+      ['advice that is not one of the three words', fx.review({ advice: 'pay' })],
+      ['a kind that is not one', fx.review({ kind: 'guessed' })],
+      ['a second action that is not an outcome', fx.review({ secondAction: 'cannot_tell' })],
+      ['a backed flag that is not a boolean', fx.review({ reasonBacked: 'yes' })],
+      ['an empty reason', fx.review({ reason: '' })],
+      ['a reason over 280 characters', fx.review({ reason: 'x'.repeat(281) })],
+      ['a reason that is not plain', fx.review({ reason: 'see https://x.y' })],
+      ['a gap that is not plain', fx.review({ gap: '<b>look</b>' })],
+      ['a review time that is not a time', fx.review({ reviewedAt: 'today' })],
+    ];
+    for (const [name, review] of damaged) expect(isAskJson(reviewed(review)), name).toBe(false);
+    for (const key of ['advice', 'reason', 'kind', 'secondAction', 'reasonBacked', 'gap', 'reviewedAt']) {
+      const { [key]: _gone, ...rest } = fx.review() as Record<string, unknown>;
+      expect(isAskJson(reviewed(rest)), `missing ${key}`).toBe(false);
+    }
   });
 
   it('accept a campaign with appeal counts, and one without, and refuse damaged counts', () => {
