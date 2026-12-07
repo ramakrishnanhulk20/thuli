@@ -25,6 +25,7 @@
     "decide:hop": "node --env-file=.env --import tsx packages/worker/scripts/decide-hop.ts",
     "feedback:reppo": "node --env-file=.env --import tsx packages/worker/scripts/feedback-reppo.ts",
     "versions:score": "node --env-file=.env --import tsx packages/worker/scripts/versions-score.ts",
+    "runs:score": "node --import tsx packages/worker/scripts/runs-score.ts",
     "export:replay": "node --import tsx packages/worker/scripts/export-replay.ts",
     "appeal:demo": "node --env-file=.env --import tsx packages/worker/scripts/appeal-demo.ts",
     "graphs:sync": "node packages/rulebook/graphs/sync-recheck.mjs",

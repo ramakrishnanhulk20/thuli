@@ -116,6 +116,34 @@ const WebVersionsShape = z.strictObject({
 /** versions.json: the rulebook v1 and v2 scorecard as the version scorer stored it, with the day it was scored. */
 export type WebVersions = z.infer<typeof WebVersionsShape>;
 
+const RunScoreShape = z.strictObject({
+  date: CalendarDay,
+  hopDate: CalendarDay,
+  spentCents: Count,
+  wallets: Count,
+  settledByCode: Count,
+  reviewedByModel: Count,
+  tokens: z.strictObject({ input: Count, output: Count }),
+  secondAsks: Count,
+  notAccepted: Count,
+  farm: z.strictObject({ held: Count, wallets: Count, families: z.strictObject({ total: Count, touched: Count, fullyHeld: Count }) }),
+  other: z.strictObject({ wallets: Count, hold: Count, exclude: Count }),
+  hopControl: z.strictObject({ held: Count, wallets: Count, rate: Fraction, low: Fraction, high: Fraction }),
+  hopRemoved: HeldShareShape,
+});
+
+// Every field runs-score writes to data/feedback/runs.json.
+const WebRunsShape = z.strictObject({
+  schema: z.literal(1),
+  rulebook: z.int().refine((version) => (RULEBOOK_VERSIONS as readonly number[]).includes(version)),
+  before: RunScoreShape,
+  after: RunScoreShape,
+  changed: z.strictObject({ wallets: Count, onFarmKey: Count }),
+});
+
+/** runs.json: the first full run and the run the site shows, scored the same way by the run scorer. */
+export type WebRuns = z.infer<typeof WebRunsShape>;
+
 // Strict, so any field nobody listed here, the model's raw reply above all, stops the export instead of going public.
 const WalletDetailShape = z.strictObject({
   i: Count,
@@ -824,4 +852,42 @@ export function buildWebVersions(stored: unknown): { value: WebVersions; text: s
   }
   if (!('runDate' in stored)) throw new ExportCheckError('the stored versions.json does not say when it was scored, rerun npm run versions:score');
   return publicText('versions.json', stored, WebVersionsShape);
+}
+
+/**
+ * runs.json from the stored run comparison (data/feedback/runs.json), after checking that its later run is the very run
+ * this export publishes. The site prints both files side by side, so a comparison scored on another run would put two
+ * different answers to one question on the same page. Pure: no network, no clock, no files.
+ *
+ * @param exported The summary this export writes, which the comparison's later run must match number for number.
+ * @returns The value and the exact text to write.
+ * @throws ExportCheckError when the stored value is not in its public shape, a count does not add up, the later run is
+ * not the exported one, or the text holds 0x and 8 or more hex characters.
+ */
+export function buildWebRuns(stored: unknown, exported: WebSummary): { value: WebRuns; text: string } {
+  const runs = publicText('runs.json', stored, WebRunsShape);
+  for (const run of [runs.value.before, runs.value.after]) {
+    const adds =
+      run.settledByCode + run.reviewedByModel === run.wallets &&
+      run.farm.wallets + run.other.wallets === run.wallets &&
+      run.farm.held <= run.farm.wallets &&
+      run.other.hold + run.other.exclude <= run.other.wallets &&
+      run.hopControl.held <= run.hopControl.wallets &&
+      run.hopRemoved.held <= run.hopRemoved.wallets &&
+      run.hopControl.low <= run.hopControl.rate &&
+      run.hopControl.rate <= run.hopControl.high;
+    if (!adds) throw new ExportCheckError('runs.json holds counts that do not add up, rerun npm run runs:score');
+  }
+  const { after, rulebook } = runs.value;
+  const same =
+    rulebook === exported.run.rulebook &&
+    after.date === exported.run.date &&
+    after.spentCents === exported.run.spentCents &&
+    after.wallets === exported.wallets &&
+    after.farm.held === exported.farmKey.held &&
+    after.farm.wallets === exported.farmKey.wallets &&
+    after.other.hold === exported.outcomes.other.hold &&
+    after.other.exclude === exported.outcomes.other.exclude;
+  if (!same) throw new ExportCheckError('runs.json compares another run than the one exported, rerun npm run runs:score');
+  return runs;
 }

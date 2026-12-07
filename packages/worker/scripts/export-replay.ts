@@ -35,6 +35,7 @@ import {
   buildWalletFiles,
   buildWebExport,
   buildWebHop,
+  buildWebRuns,
   buildWebVersions,
   checkRulebookMoves,
   ExportCheckError,
@@ -60,12 +61,13 @@ export const RENAME_PAUSE_MS = 200;
 
 const ROBO_DIR = path.join(REPO_ROOT, 'data', 'replay', 'robo');
 const ROWS_FILE = path.join(ROBO_DIR, 'rows.jsonl');
-const DECISIONS_FILE = path.join(ROBO_DIR, 'decisions.jsonl');
 const HOP_ROWS_FILE = path.join(REPO_ROOT, 'data', 'replay', 'hop', 'rows.jsonl');
 const VERSIONS_FILE = path.join(REPO_ROOT, 'data', 'feedback', 'versions.json');
+const RUNS_FILE = path.join(REPO_ROOT, 'data', 'feedback', 'runs.json');
 const CACHE_DIR = path.join(REPO_ROOT, 'data', 'cache', 'eth');
 const DEFAULT_OUT = path.join(REPO_ROOT, 'packages', 'web', 'public', 'replay');
-const USAGE = 'Usage: npm run export:replay -- --spent-cents N --run-date YYYY-MM-DD [--out DIR], where DIR holds robo/, versions.json and hop.json';
+const USAGE =
+  'Usage: npm run export:replay -- --spent-cents N --run-date YYYY-MM-DD [--decisions DIR] [--out DIR], where --decisions is the folder decide:robo wrote and --out holds robo/, versions.json, runs.json and hop.json';
 
 // The row schema and checks decide-robo.ts loads rows.jsonl with, so both scripts accept exactly the same rows.
 const RowLine = z.strictObject({
@@ -78,14 +80,16 @@ const RowLine = z.strictObject({
 interface Arguments {
   spentCents: number;
   runDate: string;
+  /** The stored run to publish: the decisions.jsonl that decide:robo wrote. */
+  decisionsFile: string;
   outDir: string;
 }
 
 function readArguments(): Arguments {
-  let values: { 'spent-cents'?: string; 'run-date'?: string; out?: string };
+  let values: { 'spent-cents'?: string; 'run-date'?: string; decisions?: string; out?: string };
   try {
     values = parseArgs({
-      options: { 'spent-cents': { type: 'string' }, 'run-date': { type: 'string' }, out: { type: 'string' } },
+      options: { 'spent-cents': { type: 'string' }, 'run-date': { type: 'string' }, decisions: { type: 'string' }, out: { type: 'string' } },
       strict: true,
       allowPositionals: false,
     }).values;
@@ -97,7 +101,12 @@ function readArguments(): Arguments {
   if (spentText === undefined || runDate === undefined) throw new UsageError(USAGE);
   if (!/^(0|[1-9][0-9]{0,8})$/.test(spentText)) throw new UsageError('--spent-cents must be a whole number of cents');
   if (!isCalendarDate(runDate)) throw new UsageError('--run-date must be a calendar day written YYYY-MM-DD');
-  return { spentCents: Number(spentText), runDate, outDir: values.out === undefined ? DEFAULT_OUT : path.resolve(values.out) };
+  return {
+    spentCents: Number(spentText),
+    runDate,
+    decisionsFile: path.join(values.decisions === undefined ? ROBO_DIR : path.resolve(values.decisions), 'decisions.jsonl'),
+    outDir: values.out === undefined ? DEFAULT_OUT : path.resolve(values.out),
+  };
 }
 
 function sha256(bytes: Buffer | string): string {
@@ -274,12 +283,12 @@ function outcomeTable(moves: RulebookMoves, count: (value: number) => string): s
   ];
 }
 
-function readVersions(): unknown {
+function readScored(file: string, makeWith: string): unknown {
   try {
-    return JSON.parse(readInput(VERSIONS_FILE, 'npm run versions:score').toString('utf8'));
+    return JSON.parse(readInput(file, makeWith).toString('utf8'));
   } catch (error) {
     if (error instanceof ExportCheckError) throw error;
-    throw new ExportCheckError('data/feedback/versions.json is not JSON, rerun npm run versions:score');
+    throw new ExportCheckError(`${path.relative(REPO_ROOT, file)} is not JSON, rerun ${makeWith}`);
   }
 }
 
@@ -288,13 +297,13 @@ async function main(): Promise<number> {
   const rowsBytes = readInput(ROWS_FILE, 'npm run replay:robo and npm run decide:robo');
   const rowsSha256 = sha256(rowsBytes);
   const rows = parseRows(rowsBytes, 'robo rows.jsonl');
-  const decisionsBytes = readInput(DECISIONS_FILE, 'npm run decide:robo');
+  const decisionsBytes = readInput(args.decisionsFile, 'npm run decide:robo');
   const decisionsSha256 = sha256(decisionsBytes);
   // The cache would append a newline to a file that ends mid-line, and data/ is never written by this script.
   if (decisionsBytes.length > 0 && decisionsBytes[decisionsBytes.length - 1] !== NEWLINE) {
     throw new ExportCheckError('decisions.jsonl ends mid-line, so a decide run may still be writing it');
   }
-  const cache = new JsonlCache(DECISIONS_FILE, DecisionRecord);
+  const cache = new JsonlCache(args.decisionsFile, DecisionRecord);
   // The site shows the product as it decides today: each stored reply checked again under the current rulebook, no
   // model called. Everything counted or written below uses these records.
   const stored = new Map<string, DecisionRecord>();
@@ -334,14 +343,15 @@ async function main(): Promise<number> {
   };
   const { summary, points } = buildWebExport(input);
   const { shards, groups } = buildWalletFiles(input);
-  if (sha256(fs.readFileSync(ROWS_FILE)) !== rowsSha256 || sha256(fs.readFileSync(DECISIONS_FILE)) !== decisionsSha256) {
+  if (sha256(fs.readFileSync(ROWS_FILE)) !== rowsSha256 || sha256(fs.readFileSync(args.decisionsFile)) !== decisionsSha256) {
     throw new ExportCheckError('rows.jsonl or decisions.jsonl changed while the export ran, so its hashes would be wrong');
   }
 
   // Scored offline the way replay-hop.ts scores its rows for report.md, so both show the same Hop numbers.
   const hopRows = parseRows(readInput(HOP_ROWS_FILE, 'npm run replay:hop'), 'hop rows.jsonl');
   const hop = buildWebHop(scoreHop(hopRows, loadHopLists(KEYS_DIR), DEFAULT_SETTINGS), args.runDate);
-  const versions = buildWebVersions(readVersions());
+  const versions = buildWebVersions(readScored(VERSIONS_FILE, 'npm run versions:score'));
+  const runs = buildWebRuns(readScored(RUNS_FILE, 'npm run runs:score'), summary);
 
   const roboDir = path.join(args.outDir, 'robo');
   const summaryText = `${JSON.stringify(summary, null, 2)}\n`;
@@ -360,6 +370,7 @@ async function main(): Promise<number> {
   const pointsFile = path.join(roboDir, 'points.json');
   const hopFile = path.join(args.outDir, 'hop.json');
   const versionsFile = path.join(args.outDir, 'versions.json');
+  const runsFile = path.join(args.outDir, 'runs.json');
   const writing = new Set(walletFiles.map((entry) => entry.file));
   const removed = removeStale(path.join(roboDir, 'wallets'), writing) + removeStale(path.join(roboDir, 'groups'), writing);
   fs.mkdirSync(path.join(roboDir, 'wallets'), { recursive: true });
@@ -371,6 +382,7 @@ async function main(): Promise<number> {
     for (const { file, text } of walletFiles) await writePublic(file, text);
     await writePublic(hopFile, hop.text);
     await writePublic(versionsFile, versions.text);
+    await writePublic(runsFile, runs.text);
   } finally {
     swept += sweepPartials(args.outDir).length;
   }
@@ -409,6 +421,8 @@ async function main(): Promise<number> {
       `hop clusters ${count(hop.value.clusters.total)} total, ${count(hop.value.clusters.touched)} touched, ${count(hop.value.clusters.fullyHeld)} fully held, ${count(hop.value.clusters.uncounted)} with none counted`,
       `wrote ${path.relative(REPO_ROOT, hopFile)} (${count(Buffer.byteLength(hop.text))} bytes)`,
       `wrote ${path.relative(REPO_ROOT, versionsFile)} (${count(Buffer.byteLength(versions.text))} bytes)`,
+      `runs: ${count(runs.value.after.settledByCode)} of ${count(runs.value.after.wallets)} wallets settled by code, ${count(runs.value.changed.wallets)} outcomes differ from the run of ${runs.value.before.date}`,
+      `wrote ${path.relative(REPO_ROOT, runsFile)} (${count(Buffer.byteLength(runs.text))} bytes)`,
     ].join('\n'),
   );
   return 0;

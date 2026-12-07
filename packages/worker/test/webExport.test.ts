@@ -1,7 +1,7 @@
 // Not covered here: loading the real files, rebuilding the group labels offline and writing the JSON (the export script
 // does those, and its run on the real replay is the proof), how the labels are made (factsEngine.test.ts), how scoreHop
-// counts (hopScore.test.ts), how the version scorecard is scored (versions.test.ts), and whether the web app draws these
-// numbers or fetches these files correctly.
+// counts (hopScore.test.ts), how the version scorecard is scored (versions.test.ts), how the two runs are scored
+// (runScore.test.ts), and whether the web app draws these numbers or fetches these files correctly.
 import { describe, expect, it } from 'vitest';
 import {
   BURST_KEPT_CAUSE,
@@ -26,6 +26,7 @@ import {
   buildWalletFiles,
   buildWebExport,
   buildWebHop,
+  buildWebRuns,
   buildWebVersions,
   checkRulebookMoves,
   cleanReason,
@@ -560,5 +561,73 @@ describe('buildWebVersions', () => {
       expect(() => buildWebVersions(stored)).toThrow('versions.json does not match its public shape');
     }
     expect(() => buildWebVersions({ ...STORED, runDate: '2026-02-30' })).toThrow('versions.json does not match its public shape');
+  });
+});
+
+describe('buildWebRuns', () => {
+  const { summary } = build();
+  const others = summary.wallets - summary.farmKey.wallets;
+  const runOf = (date: string, spentCents: number, settledByCode: number) => ({
+    date,
+    hopDate: date,
+    spentCents,
+    wallets: summary.wallets,
+    settledByCode,
+    reviewedByModel: summary.wallets - settledByCode,
+    tokens: { input: 135_255_320, output: 3_214_676 },
+    secondAsks: 0,
+    notAccepted: 0,
+    farm: { held: summary.farmKey.held, wallets: summary.farmKey.wallets, families: { total: 2, touched: 2, fullyHeld: 1 } },
+    other: { wallets: others, hold: summary.outcomes.other.hold, exclude: summary.outcomes.other.exclude },
+    hopControl: { held: 5, wallets: 1500, rate: 5 / 1500, low: 0.0014, high: 0.0078 },
+    hopRemoved: { held: 0, wallets: 500, rate: 0 },
+  });
+  const AFTER = runOf(META.runDate, META.spentCents, 6);
+  const STORED = { schema: 1, rulebook: 2, before: { ...runOf('2026-10-01', 3000, 0), secondAsks: 4, notAccepted: 1 }, after: AFTER, changed: { wallets: 1, onFarmKey: 0 } };
+  const withAfter = (change: Record<string, unknown>) => ({ ...STORED, after: { ...AFTER, ...change } });
+
+  it('passes every stored field through when the later run is the exported one', () => {
+    const { value, text } = buildWebRuns(STORED, summary);
+    expect(value).toEqual(STORED);
+    expect(JSON.parse(text)).toEqual(value);
+  });
+
+  it.each([
+    ['another day', withAfter({ date: '2026-12-07', hopDate: '2026-12-07' })],
+    ['another spend', withAfter({ spentCents: META.spentCents + 1 })],
+    ['another farm catch', withAfter({ farm: { ...AFTER.farm, held: AFTER.farm.held - 1 } })],
+    ['another count of other wallets held', withAfter({ other: { ...AFTER.other, hold: AFTER.other.hold + 1 } })],
+    ['another count of other wallets excluded', withAfter({ other: { ...AFTER.other, exclude: AFTER.other.exclude + 1 } })],
+    ['another rulebook', { ...STORED, rulebook: 1 }],
+  ])('refuses a comparison whose later run has %s than the exported run', (_label, stored) => {
+    expect(() => buildWebRuns(stored, summary)).toThrow('runs.json compares another run than the one exported, rerun npm run runs:score');
+  });
+
+  it('refuses a comparison of fewer wallets than the export holds', () => {
+    const smaller = { ...AFTER, wallets: AFTER.wallets - 1, settledByCode: AFTER.settledByCode - 1, other: { ...AFTER.other, wallets: others - 1 } };
+    expect(() => buildWebRuns({ ...STORED, after: smaller }, summary)).toThrow('runs.json compares another run than the one exported, rerun npm run runs:score');
+  });
+
+  it.each([
+    ['wallets that are neither settled by code nor read by a model', withAfter({ settledByCode: AFTER.settledByCode - 1 })],
+    ['farm and other wallets that do not make the total', withAfter({ other: { ...AFTER.other, wallets: others + 1 } })],
+    ['more farm wallets held than listed', withAfter({ farm: { ...AFTER.farm, held: AFTER.farm.wallets + 1 } })],
+    ['more Hop wallets held than sampled', withAfter({ hopRemoved: { held: 501, wallets: 500, rate: 1 } })],
+    ['a Hop rate outside its own interval', withAfter({ hopControl: { ...AFTER.hopControl, low: 0.01 } })],
+    ['the same fault in the earlier run', { ...STORED, before: { ...STORED.before, reviewedByModel: 0 } }],
+  ])('refuses %s', (_label, stored) => {
+    expect(() => buildWebRuns(stored, summary)).toThrow('runs.json holds counts that do not add up, rerun npm run runs:score');
+  });
+
+  it.each([
+    ['a field nobody listed', withAfter({ wallet: `0x${'ab'.repeat(20)}` })],
+    ['a day that is not a calendar day', withAfter({ hopDate: '2026-02-30' })],
+    ['a rulebook the checks do not know', { ...STORED, rulebook: 3 }],
+    ['a negative count', withAfter({ secondAsks: -1 })],
+    ['no earlier run', { schema: 1, rulebook: 2, after: AFTER, changed: STORED.changed }],
+    ['a list', [STORED]],
+    ['nothing', null],
+  ])('refuses %s (C33, C34)', (_label, stored) => {
+    expect(() => buildWebRuns(stored, summary)).toThrow('runs.json does not match its public shape');
   });
 });

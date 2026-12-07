@@ -31,7 +31,7 @@ const UNDECIDED_EXIT = 6;
 const HOP_DIR = path.join(REPO_ROOT, 'data', 'replay', 'hop');
 const ROWS_FILE = path.join(HOP_DIR, 'rows.jsonl');
 const RULEBOOK_FILE = path.join(REPO_ROOT, 'packages', 'rulebook', 'thuli-rulebook.md');
-const USAGE = 'Usage: npm run decide:hop -- --set sample|eliminated [--limit-asks N] [--made-on-rows FILE]';
+const USAGE = 'Usage: npm run decide:hop -- --set sample|eliminated [--limit-asks N] [--made-on-rows FILE] [--out DIR]';
 
 const RowLine = z.strictObject({
   wallet: z.string().regex(/^0x[0-9a-f]{40}$/),
@@ -47,13 +47,15 @@ interface Arguments {
   set: SetName;
   limitAsks: number | undefined;
   madeOnRows: string | undefined;
+  /** Where the set's answers are kept. Another folder starts a run of its own and leaves the stored one as it is. */
+  outDir: string;
 }
 
 function readArguments(): Arguments {
-  let values: { set?: string; 'limit-asks'?: string; 'made-on-rows'?: string };
+  let values: { set?: string; 'limit-asks'?: string; 'made-on-rows'?: string; out?: string };
   try {
     values = parseArgs({
-      options: { set: { type: 'string' }, 'limit-asks': { type: 'string' }, 'made-on-rows': { type: 'string' } },
+      options: { set: { type: 'string' }, 'limit-asks': { type: 'string' }, 'made-on-rows': { type: 'string' }, out: { type: 'string' } },
       strict: true,
       allowPositionals: false,
     }).values;
@@ -67,6 +69,7 @@ function readArguments(): Arguments {
     set: values.set,
     limitAsks: limitText === undefined ? undefined : Number(limitText),
     madeOnRows: values['made-on-rows'] === undefined ? undefined : path.resolve(values['made-on-rows']),
+    outDir: values.out === undefined ? HOP_DIR : path.resolve(values.out),
   };
 }
 
@@ -199,7 +202,8 @@ const count = (value: number) => value.toLocaleString('en-US');
 
 async function main(): Promise<number> {
   const args = readArguments();
-  const file = path.join(HOP_DIR, SETS[args.set].file);
+  fs.mkdirSync(args.outDir, { recursive: true });
+  const file = path.join(args.outDir, SETS[args.set].file);
   const { rows, hashes } = loadRows();
   const drawn = draw(args.set, rows);
   const stored = readStored(file);
