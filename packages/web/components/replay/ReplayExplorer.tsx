@@ -2,7 +2,7 @@
 
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { isReplayAddress } from '@/lib/explorer';
+import { replayAddressFrom } from '@/lib/explorer';
 import { loadWallet, useLoaded } from '@/lib/replay/client';
 import type { SearchError, Selection } from '@/lib/replay/replayTypes';
 import type { WebGroup } from '@/lib/replay/types';
@@ -39,11 +39,12 @@ function pathWith(params: URLSearchParams): string {
 function readView(params: URLSearchParams, familyCount: number): ReadResult {
   const rawWallet = params.get('wallet');
   const rawFamily = params.get('family');
-  const wallet = rawWallet !== null && isReplayAddress(rawWallet) ? rawWallet : null;
+  const wallet = rawWallet === null ? null : replayAddressFrom(rawWallet);
   const family = rawFamily !== null && WHOLE_NUMBER.test(rawFamily) && Number(rawFamily) < familyCount ? Number(rawFamily) : null;
 
   const kept = new URLSearchParams(params);
   if (wallet === null) kept.delete('wallet');
+  else kept.set('wallet', wallet);
   if (family === null || wallet !== null) kept.delete('family');
   const cleaned = kept.toString() === params.toString() ? null : pathWith(kept);
 

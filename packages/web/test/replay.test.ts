@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { addressUrl, isReplayAddress, shortAddress, shortHash, txUrl } from '../lib/explorer';
+import { addressUrl, isReplayAddress, replayAddressFrom, shortAddress, shortHash, txUrl } from '../lib/explorer';
 import { familyClusters, shardName } from '../lib/replay/client';
 import { OUTCOME_STYLES, type ReplaySummary } from '../lib/replay/replayTypes';
 import type { WebPoints } from '../lib/replay/types';
@@ -63,6 +63,17 @@ describe('addressUrl', () => {
   it('agrees with isReplayAddress', () => {
     expect(isReplayAddress(ADDRESS)).toBe(true);
     expect(isReplayAddress(upper(ADDRESS))).toBe(false);
+  });
+
+  it('reads an address from a link in any case as the replay spells it, and nothing else', () => {
+    const checksummed = '0x86D40838B9805FF63343B8F060EF3fC336f59E78';
+    expect(replayAddressFrom(checksummed)).toBe(checksummed.toLowerCase());
+    expect(replayAddressFrom(upper(ADDRESS))).toBe(ADDRESS);
+    expect(replayAddressFrom(`0X${ADDRESS.slice(2)}`)).toBe(ADDRESS);
+    expect(replayAddressFrom(ADDRESS)).toBe(ADDRESS);
+    expect(replayAddressFrom(`${ADDRESS} `)).toBeNull();
+    expect(replayAddressFrom('0x')).toBeNull();
+    expect(replayAddressFrom('<script>alert(1)</script>')).toBeNull();
   });
 });
 

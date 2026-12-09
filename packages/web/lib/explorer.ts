@@ -125,6 +125,15 @@ export function isReplayAddress(value: string): boolean {
   return ADDRESS.test(value);
 }
 
+/**
+ * An address from a link, in any case, as the replay spells it: explorers hand out checksummed addresses, and the
+ * search box lowers what it is given, so a link must too. Null when it is not an address.
+ */
+export function replayAddressFrom(value: string): string | null {
+  const lowered = value.toLowerCase();
+  return isReplayAddress(lowered) ? lowered : null;
+}
+
 export function shortAddress(address: string): string {
   return `${address.slice(0, 6)}…${address.slice(-4)}`;
 }
