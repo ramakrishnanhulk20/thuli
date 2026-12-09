@@ -41,6 +41,10 @@ On the sharded graph the same 35,323 wallets produced no refused answer. Each mo
 
 The sharded graph's writer step was told to copy the transactions its reason rests on, or to return an empty list. It nearly always took the empty list: across the 11,506 wallets it wrote a reason for, it listed a transaction for 4. Thuli now attaches the wallet's first funding transaction in its own code when the decision rests on funding.
 
+## Reasons that leave a link out
+
+The writer step was told to name the decisive facts, and it picked one link and dropped the rest. In the 7 December runs, 36 of the 42 reviewed wallets whose exchange deposit address was shared with other claimants got a reason that left the deposit address out, and a few called another link "the only noted link". Every outcome was still right, because code sets it, but the reason a person reads was short of a fact. On 9 December the writer was told to name every link the facts report, each with its number, and never to call one link the only one. The same 42 wallets, run through the old and the new wording side by side, named the deposit address in 5 and in 42. The replay pages still show reasons written before the change.
+
 ## Judgement
 
 In the first full run the model never used its one permitted raise across 35,323 wallets. On the sharded graph the review used it once in the 11,506 wallets it read. Its own holds were where outside feedback disagreed most, which led to rulebook version 2. Thuli publishes both versions side by side on [the versions page](/docs/versions).
