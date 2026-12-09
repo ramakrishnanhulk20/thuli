@@ -27,7 +27,6 @@
     "versions:score": "node --env-file=.env --import tsx packages/worker/scripts/versions-score.ts",
     "runs:score": "node --import tsx packages/worker/scripts/runs-score.ts",
     "export:replay": "node --import tsx packages/worker/scripts/export-replay.ts",
-    "appeal:demo": "node --env-file=.env --import tsx packages/worker/scripts/appeal-demo.ts",
     "graphs:sync": "node packages/rulebook/graphs/sync-recheck.mjs",
     "consistency": "node --env-file-if-exists=.env --import tsx packages/worker/scripts/consistency.ts",
     "history:compare": "node --env-file=.env --import tsx packages/worker/scripts/compare-history.ts",

@@ -488,7 +488,7 @@ Environment files. Each is a file you create, and none is committed. Only names 
 | `packages/web/.env.local` | `.env.web.example` | `npm run web:dev`, and the site's `/api/check`, `/api/x402` and `/api/campaigns` routes | the same payment, SERV and Ethereum names, plus `DEMO_CAMPAIGN_ID` (the campaign the `/campaign` page shows) and `NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID`. Never a name ending in `PRIVATE_KEY` |
 | `.env.payer` | none, create it | `npm run prove:paid`, `npm run vault:create` | `PAYER_PRIVATE_KEY`, a test wallet key |
 
-The replay, decide, feedback and scoring scripts, `prove:slice`, `appeal:demo` and `vault:deploy` load `.env` as required, so they stop at once with `node: .env: not found` (exit code 9) until you create it. `prove:vault`, `db:migrate`, `worker`, `vault:create`, `vault:verify`, `campaign:create`, `campaign:requeue`, `appeal:list`, `appeal:settle`, `appeal:export`, `consistency` and `rehearse:campaign` carry on without it and stop on their own message about the missing setting (exit code 1 or 2). `api:dev` stops the same way without `.env.api`, and `prove:paid` without `.env.api` and `.env.payer`.
+The replay, decide, feedback and scoring scripts, `prove:slice` and `vault:deploy` load `.env` as required, so they stop at once with `node: .env: not found` (exit code 9) until you create it. `prove:vault`, `db:migrate`, `worker`, `vault:create`, `vault:verify`, `campaign:create`, `campaign:requeue`, `appeal:list`, `appeal:settle`, `appeal:export`, `consistency` and `rehearse:campaign` carry on without it and stop on their own message about the missing setting (exit code 1 or 2). `api:dev` stops the same way without `.env.api`, and `prove:paid` without `.env.api` and `.env.payer`.
 
 `X402_NETWORK` has no default, so testnet is a choice you make: `base-sepolia` for test USDC or `base` for real USDC. The paid route has been run on both.
 
@@ -532,7 +532,6 @@ Commands, all from the root `package.json`:
 | `npm run prove:graph` | Checks the two live SERV graphs against the code in this repository: answers settled by code must match field for field, and answers rewritten to pay more must be refused. Seven calls reach a model and cost about a cent of SERV credit in all. |
 | `npm run graphs:sync` | Copies the fixed checks from the screening graph's first step into the appeal graph's first step after a change. A test fails while the two differ. |
 | `npm run export:replay` | Rebuilds the replay offline and writes the files under `packages/web/public/replay`. Refuses a comparison file from `runs:score` that does not match the run it exports. |
-| `npm run appeal:demo` | Walks one appeal through its checks with a throwaway test wallet. Calls SERV and writes a local file. |
 
 ## The paid API
 

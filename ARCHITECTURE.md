@@ -948,8 +948,8 @@ Not built yet:
 - A reversal changes the ask and its slot, not the vault. The wallet is paid only after the worker posts a new list and
   the vault's delay passes.
 
-An earlier offline demo, `npm run appeal:demo`, keeps appeals in a local file and asks SERV for advice. The campaign path
-does not use it: it keeps appeals in Postgres and sends the appellant's words to no model.
+An appellant's words are sent to no model. The outside check from Reppo is sent Thuli's decision with identifiers
+removed, and the second look from the appeal review graph is sent the stored record and the decision.
 
 ### 4.7 Replay files for the landing page
 

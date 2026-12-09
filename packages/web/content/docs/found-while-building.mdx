@@ -7,11 +7,11 @@ These are notes from one build in November and December 2026 on a beta feature, 
 
 ## Replies without a schema
 
-Without a strict response schema, a SERV v2 reply renamed the decision's fields and returned the literal word "redacted" for two of them. Thuli now sends each v2 decision request, and the appeal advice request, with a strict JSON schema. It also checks every reply against the fixed answer shape before using it.
+Without a strict response schema, a SERV v2 reply renamed the decision's fields and returned the literal word "redacted" for two of them. Thuli now sends each v2 decision request with a strict JSON schema. It also checks every reply against the fixed answer shape before using it.
 
 ## Prompt Guard
 
-With Prompt Guard declared, a call carrying the rulebook was refused with "I can't share that." before the model ran, at zero tokens. Thuli declares the guard only on the appeal demo call (`npm run appeal:demo`), the one place a stranger's words reach the model. A campaign appeal sends the appellant's words to no model.
+With Prompt Guard declared, a call carrying the rulebook was refused with "I can't share that." before the model ran, at zero tokens. Thuli declares the guard on no call, because no stranger's words reach a model. A campaign appeal gets an outside check from Reppo and a second look from the appeal review graph, and neither is sent the appellant's words.
 
 ## Graph generation
 

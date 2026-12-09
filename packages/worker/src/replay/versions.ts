@@ -182,8 +182,8 @@ export function judgedActions(judged: JudgedReply[], settings: Settings, ruleboo
 }
 
 /**
- * Splits appeals by whether a real claimant could have written them. A claimant is on a replay list, and appeal-demo signs
- * with a key made fresh for each proof, so a wallet on no list is a test wallet.
+ * Splits appeals by whether a real claimant could have written them. A claimant is on a replay list, and the offline appeal
+ * demo, since removed, signed with a key made fresh for each proof, so a wallet on no list is a test wallet.
  *
  * @param listed Every wallet on the replay lists, in any letter case.
  */
