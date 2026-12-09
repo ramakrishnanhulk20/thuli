@@ -49,7 +49,7 @@ Errors, in the order the route checks:
 | 402 | `{}` | refused at settlement. The reason is in the `PAYMENT-RESPONSE` header: `payment_not_understood` for a payment whose contents cannot be read, `payment_terms_mismatch` for one that is not for these exact terms, `payment_expired`, `payment_valid_too_long`, `settlement_receipt_invalid` for a facilitator's success that the route's own check refuses, or `payment_already_used` for a copy of a payment that is held, or of a payment sent again for another wallet than the one it was first made for. A reason that comes from the facilitator is passed on only as a code, such as `insufficient_funds`; anything else it says reads `settlement_failed` |
 | 503 | `{"busy": true}` | too little time left to settle and still screen, or the table of remembered payments is full. Nothing was charged |
 | 503 | `{"retry": true}` | claim not recorded or outcome unknown, which includes any error answer from the facilitator and any answer that says pending; resend the same header for the same wallet, it never pays twice |
-| 503 | `{"settled": true, "retry": true, "message": ...}` with `Retry-After: 10` | the payment settled and its result is not stored yet; send the same header again (next section). A request whose payment has settled never answers with payment terms |
+| 503 | `{"settled": true, "retry": true, "message": ...}` with `Retry-After: 10` | the payment settled and its result is not stored yet; send the same header again (next section). A request whose payment has settled never answers with payment terms. This answer carries the payment's receipt in `PAYMENT-RESPONSE` when the same request settled it and then had too little time left, or its screening ran out of time; it carries none when another request is screening the same payment. Rely on the receipt in the `200` that follows, which always has it |
 | 500 | `{"error": "internal error"}` | internal fault. Also the answer while the facilitator cannot say what it supports; no payment is taken then |
 
 | Limit | Value |
@@ -79,7 +79,7 @@ A fourth marker, unsure, keeps a payment whose settlement gave no clear answer. 
 
 ### Fetching a result again
 
-For 86,400 seconds, one day, from the moment a payment settled, the same `PAYMENT-SIGNATURE` header sent with the same wallet in the body redeems the payment. Nothing is settled again and nothing is charged. A served payment returns its stored result exactly as stored, with status `200` and the response header `thuli-stored-result: true`. A settled payment with no result yet is screened at that moment. The same header sent for another wallet is refused. After the day the payment is forgotten, and the header is refused as `payment_expired`.
+For 86,400 seconds, one day, from the moment a payment settled, the same `PAYMENT-SIGNATURE` header sent with the same wallet in the body redeems the payment. Nothing is settled again and nothing is charged. A served payment returns its stored result exactly as stored, with status `200`, the response header `thuli-stored-result: true` and the payment's receipt in `PAYMENT-RESPONSE`. A settled payment with no result yet is screened at that moment. The same header sent for another wallet is refused. After the day the payment is forgotten, and the header is refused as `payment_expired`.
 
 ### Settled, send the same payment again
 
@@ -94,6 +94,8 @@ Only one request screens a payment at a time. The route answers `503` with the h
 ```
 
 This answer hands out no new payment terms, and it does not count as a failed payment against the caller. Send the same header again after the wait.
+
+The `200` that answers the header sent again carries `PAYMENT-RESPONSE`, the receipt of the payment's one settlement: `success` true, with that settlement's transaction, network and payer. Nothing is settled again. It carries `thuli-stored-result: true` only when it returns a result an earlier request stored. A result made for this request, by a screening run now or as the time-up hold written now, comes without it. The route sets only two more headers on it, `Content-Type: application/json` and, as on every answer, `Cache-Control: no-store`. It never carries `Retry-After` or `PAYMENT-REQUIRED`.
 
 ### At most two screenings per payment
 
@@ -111,7 +113,7 @@ Every paid request answers within 240 seconds of its first line, a minute below 
 
 ## What comes back
 
-A paid success is `200` with a `PAYMENT-RESPONSE` header. The free check returns the same fields. A result fetched again has the same body, plus the header `thuli-stored-result: true`.
+A paid success is `200` with a `PAYMENT-RESPONSE` header, and so is every `200` to the same header sent again (see "Settled, send the same payment again"). The free check returns the same fields. A result fetched again has the same body, plus the header `thuli-stored-result: true`.
 
 - `wallet`, `checkedAt`: checksummed address; ISO 8601 time.
 - `scope`, `rulebook`: always `one wallet on Ethereum, no claim list` and `v2`.

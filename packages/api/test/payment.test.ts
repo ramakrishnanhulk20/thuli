@@ -1647,6 +1647,56 @@ describe.each(BACKENDS)('redeeming a payment that went through, with the same he
     expect(facilitator.settled).toHaveLength(1);
   });
 
+  it('answers every 200 to a re-sent settled payment with the receipt of its one settlement and no other payment header, and marks only a result stored earlier', async () => {
+    const resend = (copy: Copy) => copy.appFetch(url(SCREEN_PATH), post({ wallet: WALLET }, { 'PAYMENT-SIGNATURE': copy.sentSignatures[0] as string }));
+    const expectHeaders = (reply: Response, copy: Copy, storedEarlier: boolean) => {
+      expect(reply.status).toBe(200);
+      expect([...reply.headers.keys()].sort()).toEqual(['cache-control', 'content-type', 'payment-response', ...(storedEarlier ? [STORED_HEADER] : [])]);
+      expect(reply.headers.get('cache-control')).toBe('no-store');
+      expect(reply.headers.get('content-type')).toBe('application/json');
+      expect(reply.headers.get(STORED_HEADER)).toBe(storedEarlier ? 'true' : null);
+      expect(decodePaymentResponseHeader(reply.headers.get('payment-response') as string)).toEqual({
+        success: true,
+        transaction: SETTLE_TX,
+        network: 'eip155:84532',
+        payer: copy.account.address,
+      });
+    };
+
+    let calls = 0;
+    const screened = await setup({
+      screen: async (wallet) => {
+        calls += 1;
+        return calls === 1 ? heldScreen(wallet, SCREEN_CAUSES.timeUp) : screenResult(wallet);
+      },
+    });
+    expect((await screened.pay(url(SCREEN_PATH), post({ wallet: WALLET }))).status).toBe(503);
+    expectHeaders(await resend(screened), screened, false);
+    expectHeaders(await resend(screened), screened, true);
+    expect(screened.screen).toHaveBeenCalledTimes(2);
+    expect(screened.facilitator.settled).toHaveLength(1);
+
+    // Storing fails, so the last try's hold is not kept and the next copy finds every try used: it writes the hold again.
+    const logs = captureLogs();
+    try {
+      const unstored = await setup({
+        stores: failing(await freshStores(() => new Date()), ['claims.serve']),
+        screen: async (wallet) => heldScreen(wallet, SCREEN_CAUSES.timeUp),
+      });
+      expect((await unstored.pay(url(SCREEN_PATH), post({ wallet: WALLET }))).status).toBe(503);
+      const lastTry = await resend(unstored);
+      const spent = await resend(unstored);
+      for (const reply of [lastTry, spent]) {
+        expectHeaders(reply, unstored, false);
+        expect(PaidScreenResponse.parse(await reply.json()).decision.reason).toBe(`Held for review: ${SCREEN_CAUSES.timeUp}.`);
+      }
+      expect(unstored.screen).toHaveBeenCalledTimes(2);
+      expect(unstored.facilitator.settled).toHaveLength(1);
+    } finally {
+      logs.restore();
+    }
+  });
+
   it('refuses the same header for another wallet, and runs nothing for it', async () => {
     const { pay, appFetch, screen, facilitator, sentSignatures } = await setup();
     expect((await pay(url(SCREEN_PATH), post({ wallet: WALLET }))).status).toBe(200);
