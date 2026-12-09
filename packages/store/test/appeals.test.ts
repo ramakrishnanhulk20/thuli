@@ -1103,6 +1103,31 @@ for (const { name, open } of TARGETS) {
         expect(await owned(1)).toMatchObject({ outcome: 'reversed', reviewTries: 0, review: null, reviewNote: null });
       });
 
+      it('C66: drops a review whose appeal the owner reversed while the call was out, and buys no other call for it', async () => {
+        await createCampaign(db, terms());
+        expect(await decided(1, 'hold', { record: RECORD })).toEqual({ slot: null });
+        expect(await addAppeal(db, appeal(1), NOW)).toBe('queued');
+        expect(await takeAppealReview(db, plus(1), WAIT)).toMatchObject({ wallet: wallet(1), tries: 1 });
+        const reversal = { campaignId: CAMPAIGN, wallet: wallet(1), outcome: 'reversed' as const, newAction: 'full' as const, ownerNote: null };
+        expect(await settleAppeal(db, reversal, plus(2))).toEqual({ slot: 1 });
+        expect(await recordAppealReview(db, key(1), REVIEW, plus(3))).toBe(false);
+        for (const view of await publicViews(1)) expect(view).toMatchObject({ outcome: 'reversed', review: null });
+        expect(await owned(1)).toMatchObject({ outcome: 'reversed', reviewTries: 1, review: null, reviewRequestId: null });
+        expect(await takeAppealReview(db, plus(100_000), WAIT)).toBeNull();
+        expect((await owned(1))?.reviewTries).toBe(1);
+      });
+
+      it('C66: keeps a review whose appeal the owner upheld while the call was out', async () => {
+        await createCampaign(db, terms());
+        expect(await decided(1, 'hold', { record: RECORD })).toEqual({ slot: null });
+        expect(await addAppeal(db, appeal(1), NOW)).toBe('queued');
+        expect(await takeAppealReview(db, plus(1), WAIT)).toMatchObject({ wallet: wallet(1), tries: 1 });
+        expect(await settleAppeal(db, { campaignId: CAMPAIGN, wallet: wallet(1), outcome: 'upheld', newAction: null, ownerNote: null }, plus(2))).toEqual({ slot: null });
+        expect(await recordAppealReview(db, key(1), REVIEW, plus(3))).toBe(true);
+        const review = { advice: REVIEW.advice, reason: REVIEW.reason, kind: REVIEW.kind, reviewedAt: plus(3) };
+        for (const view of await publicViews(1)) expect(view).toMatchObject({ outcome: 'upheld', settledAt: plus(2), review });
+      });
+
       it('endAppealReview ends a review with no advice, once, and nothing is written or handed out after it', async () => {
         await createCampaign(db, terms());
         expect(await decided(1, 'hold', { record: RECORD })).toEqual({ slot: null });

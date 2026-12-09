@@ -902,8 +902,9 @@ when no `SERV_APPEAL_GRAPH_ID` is set. It takes the oldest appeal that is open o
 - Bounded. At most 2 calls an appeal (`APPEAL_REVIEW_MAX_TRIES`), 600 seconds apart (`REVIEW_RETRY_SECONDS`), inside the
   appeal ceilings above. A review that fails blocks neither the outside check nor the settlement (C66).
 - Upheld and reversed. An appeal the owner upheld before its review ran is still handed out, because the decision still
-  stands and the public record should carry both checks. A reversed appeal never is. The campaign page says so when a
-  second look was made after the owner settled.
+  stands and the public record should carry both checks. A reversed appeal never is, and a second look whose
+  appeal the owner reversed while the call was out is dropped, not stored. The campaign page says so when a second
+  look was made after the owner settled.
 - What is stored and shown. `appeal.review` holds `advice`, `reason`, `kind`, `secondAction`, `reasonBacked`,
   `gap` and `reviewedAt`. The settlement does not read it. On the campaign page the wallet sees it under the outside
   check, and an opened board row shows both checks side by side with one line saying whether they agree.

@@ -45,7 +45,7 @@ export const REVIEW_CAUSES = Object.freeze({
   otherNumbers: "the campaign's numbers are not the ones the decision was made under",
   outOfCredit: 'SERV answered 402: the balance does not cover a review',
   callFailed: 'the call to SERV failed',
-  lost: 'the review was no longer open when its answer arrived',
+  lost: 'the appeal was reversed, or its review had already ended, when its answer arrived',
 });
 
 export interface ReviewDeps {

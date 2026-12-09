@@ -1073,10 +1073,12 @@ export async function takeAppealReview(db: Db, now: Date, retryAfterSeconds: num
 /**
  * Keeps the appeal review's advice on an appeal whose review was handed out and has not ended. The two texts are model
  * text and are checked again here like any other: one line of plain text of 1 to 280 characters (C13, C34). The first
- * review written stands; a second write changes nothing. Advice only: nothing here touches the ask, the outside check
- * or the settlement (C17). One statement.
+ * review written stands; a second write changes nothing. The appeal must still be open or upheld, as takeAppealReview
+ * hands them out: a review whose appeal the owner reversed while the call was out is dropped, since the decision it
+ * looked at no longer stands (C66). Advice only: nothing here touches the ask, the outside check or the settlement
+ * (C17). One statement.
  * @returns true when the advice was written; false, changing nothing, when there is no such appeal, no call was counted
- *   for it, or its review has already ended.
+ *   for it, its review has already ended, or the appeal is no longer open or upheld.
  * @throws AddressError from @thuli/core when the wallet is not an address. StoreError when advice, kind or secondAction
  *   is not one of core's words, reasonBacked is not true, false or null, reason or gap is not one line of plain text of
  *   1 to 280 characters (gap may be null), requestId is neither null nor 1 to 128 letters, digits, dots, colons, dashes
@@ -1102,7 +1104,7 @@ export async function recordAppealReview(db: Db, key: AppealKey, review: AppealR
     `UPDATE appeals
         SET review_advice = $3, review_reason = $4, review_kind = $5, review_second_action = $6, review_reason_backed = $7,
             review_gap = $8, review_request_id = $9, reviewed_at = $10::timestamptz, review_retry_at = NULL
-      WHERE campaign_id = $1 AND wallet = $2 AND reviewed_at IS NULL AND review_tries >= 1
+      WHERE campaign_id = $1 AND wallet = $2 AND outcome IN ('open', 'upheld') AND reviewed_at IS NULL AND review_tries >= 1
      RETURNING wallet`,
     [campaignId, wallet, review.advice, reason, review.kind, review.secondAction, review.reasonBacked, gap, review.requestId, nowAt],
   );
