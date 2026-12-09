@@ -155,7 +155,9 @@ export function vaultProofFile(): string {
 export function loadVaultProof(file = vaultProofFile()): VaultProofRecord {
   let content: string;
   try {
-    content = fs.readFileSync(file, 'utf8');
+    // Read only while /break is prerendered, so the record never has to ship with the server code. Unmarked, a path
+    // built from process.cwd() makes Turbopack trace and deploy the whole repository.
+    content = fs.readFileSync(/*turbopackIgnore: true*/ file, 'utf8');
   } catch {
     throw new VaultProofError('The vault proof record packages/contracts/deployments/base-sepolia-proof.json is missing or unreadable.');
   }
