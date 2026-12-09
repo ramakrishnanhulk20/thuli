@@ -136,12 +136,13 @@ CDP facilitator, made through `loadApiConfig` with the real Base mainnet keys, a
 supports. CDP accepted the signed request and listed Base mainnet (`eip155:8453`) with the `exact` scheme on x402
 version 2, the kind our paid route offers. That call moves no money and does not verify or settle a payment.
 
-What this does not show: a payment verified and settled on 1.64.0. The live paid proof, `npm run prove:paid` on Base
-mainnet, sends 5 cents of real USDC, and it has not been run on 1.64.0 yet.
+The live paid proof ran on 1.64.0 on 9 Dec 2026: `npm run prove:paid` on Base mainnet paid 0.05 USDC once and got the
+screening (partial, rule A8), ten more requests with the same payment returned the stored result with the same
+settlement and no second charge, and a payment that never settled got no result. Settlement transaction:
+https://basescan.org/tx/0xb16ac77ca91a2f4dad23bfa1cba1d29b67f59bb5c4a5ff067d3518aaecd47032
 
 ## When to look again
 
-- When the live paid proof (`npm run prove:paid`) has run on `@coinbase/cdp-sdk` 1.64.0, record its result in section 4.
 - When `@openzeppelin/merkle-tree` releases a version on `@metamask/abi-utils` 3 or later, upgrade to it and check that
   the vault proof's roots still rebuild byte for byte.
 - When `npm audit` shows any line that is not on this page.
