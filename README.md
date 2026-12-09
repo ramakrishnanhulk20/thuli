@@ -402,7 +402,7 @@ The rest of this section shows the same things on your own machine. It needs no 
    npm install
    ```
 
-   Expect `added 602 packages, and audited 614 packages in 25s` and exit code 0. npm also prints a dependency audit summary (4 moderate findings: one advisory in `uuid`, counted along each path) and a note about esbuild's install script. Neither stops the install, and [the dependency audit page](docs/security/dependency-audit.md) says why that advisory cannot be reached from Thuli's code and why no safe upgrade exists yet.
+   Expect `added 601 packages, and audited 613 packages in 24s` and exit code 0. npm also prints a dependency audit summary (4 moderate findings: one advisory in `uuid`, counted along each path) and a note about esbuild's install script. Neither stops the install, and [the dependency audit page](docs/security/dependency-audit.md) says why that advisory cannot be reached from Thuli's code and why no safe upgrade exists yet.
 
 2. Run the tests.
 
