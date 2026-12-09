@@ -402,7 +402,7 @@ The rest of this section shows the same things on your own machine. It needs no 
    npm install
    ```
 
-   Expect `added 602 packages, and audited 614 packages in 25s` and exit code 0. npm also prints a dependency audit summary (7 findings: one advisory in `uuid` and one in a nested `zod`, counted along each path) and a note about esbuild's install script. Neither stops the install, and [the dependency audit page](docs/security/dependency-audit.md) says why neither advisory can be reached from Thuli's code and why no safe upgrade exists yet.
+   Expect `added 602 packages, and audited 614 packages in 25s` and exit code 0. npm also prints a dependency audit summary (4 moderate findings: one advisory in `uuid`, counted along each path) and a note about esbuild's install script. Neither stops the install, and [the dependency audit page](docs/security/dependency-audit.md) says why that advisory cannot be reached from Thuli's code and why no safe upgrade exists yet.
 
 2. Run the tests.
 
@@ -735,12 +735,12 @@ Versions are from the `package.json` files and match the lockfiles.
 | Language | TypeScript | 7.0.2 |
 | Tests | Vitest | 5.1.0 |
 | Script runner | tsx | 4.23.15 |
-| Chain library | viem | 2.57.11 |
+| Chain library | viem | 2.58.10 |
 | Validation | zod | 4.6.7 |
 | Merkle trees | `@openzeppelin/merkle-tree` | 1.0.8 |
 | API server | Hono, `@hono/node-server` | 4.13.17, 2.1.6 |
 | Payments | `@x402/core`, `evm`, `extensions`, `fetch`, `hono`, `svm` | 2.30.0 |
-| Base mainnet facilitator | `@coinbase/cdp-sdk` | 1.61.0 |
+| Base mainnet facilitator | `@coinbase/cdp-sdk` | 1.64.0 |
 | Database | `pg`, with `@electric-sql/pglite` for tests | 8.23.1, 0.5.16 |
 | Site | Next.js, React, Tailwind CSS | 16.4.6, 19.3.1, 4.3.5 |
 | Docs | `fumadocs-core`, `fumadocs-ui`, `fumadocs-mdx`, Mermaid | 16.18.4, 16.18.4, 15.5.3, 12.3.0 |
